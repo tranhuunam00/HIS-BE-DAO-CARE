@@ -146,6 +146,91 @@ export class GetPatientVisitUseCase {
   }
 }
 
+const SERVICE_ROOM_STAFF_TITLES: readonly string[] = [
+  STAFF_TITLE.DOCTOR,
+  STAFF_TITLE.TECHNICIAN,
+  STAFF_TITLE.NURSE,
+];
+
+async function validateRoomAndStaffOnDuty(
+  attendanceRepository: Repository<StaffAttendanceOrmEntity>,
+  staffAssignmentRepository: Repository<StaffAssignmentOrmEntity>,
+  roomRepository: Repository<RoomOrmEntity> | undefined,
+  branchId: string,
+  roomId?: string,
+  doctorId?: string,
+): Promise<void> {
+  const today = new Date().toISOString().split('T')[0];
+
+  let isClinicRoom = true;
+  if (roomId && roomRepository) {
+    const room = await roomRepository.findOne({ where: { id: roomId } });
+    if (room && room.type !== ROOM_TYPE.CLINIC) {
+      isClinicRoom = false;
+    }
+  }
+  const allowedTitles: readonly string[] = isClinicRoom ? [STAFF_TITLE.DOCTOR] : SERVICE_ROOM_STAFF_TITLES;
+
+  if (doctorId) {
+    const docAttendance = await attendanceRepository.findOne({
+      where: {
+        staffId: doctorId,
+        branchId,
+        date: today,
+        status: STAFF_ATTENDANCE_STATUS.CHECKED_IN,
+      },
+      relations: { staff: true },
+    });
+    if (!docAttendance || !docAttendance.staff || !allowedTitles.includes(docAttendance.staff.title)) {
+      throw new BadRequestException('Bác sĩ yêu cầu không có lịch trực hoặc chưa check-in hôm nay tại chi nhánh này');
+    }
+    if (docAttendance.isAcceptingPatients === false) {
+      throw new BadRequestException('Bác sĩ yêu cầu hiện không nhận thêm bệnh nhân mới');
+    }
+  }
+
+  if (roomId) {
+    const assignments = await staffAssignmentRepository.find({
+      where: { roomId, branchId },
+    });
+    const staffIds = assignments.map((a) => a.staffId);
+
+    if (staffIds.length === 0) {
+      throw new BadRequestException('Phòng khám này hiện chưa được phân công nhân sự nào');
+    }
+
+    const activeAttendances = await attendanceRepository.find({
+      where: {
+        staffId: In(staffIds),
+        branchId,
+        date: today,
+        status: STAFF_ATTENDANCE_STATUS.CHECKED_IN,
+      },
+      relations: { staff: true },
+    });
+
+    const activeEligible = activeAttendances.filter(
+      (a) => a.staff && allowedTitles.includes(a.staff.title),
+    );
+
+    if (activeEligible.length === 0) {
+      throw new BadRequestException(
+        isClinicRoom
+          ? 'Phòng khám được chọn hiện không có bác sĩ nào đang hoạt động (chưa check-in hoặc đã check-out)'
+          : 'Phòng thực hiện được chọn hiện không có nhân sự chuyên môn nào đang trực (chưa check-in hoặc đã check-out)',
+      );
+    }
+
+    const acceptingStaff = activeEligible.filter(
+      (a) => a.isAcceptingPatients !== false,
+    );
+
+    if (acceptingStaff.length === 0) {
+      throw new BadRequestException('Phòng khám này hiện đã dừng nhận bệnh nhân mới (Bác sĩ đã bật cờ ngưng nhận bệnh)');
+    }
+  }
+}
+
 @Injectable()
 export class CheckInUseCase {
   constructor(
@@ -158,6 +243,9 @@ export class CheckInUseCase {
     @InjectRepository(StaffAssignmentOrmEntity)
     private readonly staffAssignmentRepository: Repository<StaffAssignmentOrmEntity>,
     private readonly dataSource: DataSource,
+    @Optional()
+    @InjectRepository(RoomOrmEntity)
+    private readonly roomRepository?: Repository<RoomOrmEntity>,
   ) {}
 
   private async validateRoomAndDoctor(
@@ -165,62 +253,14 @@ export class CheckInUseCase {
     roomId?: string,
     doctorId?: string,
   ): Promise<void> {
-    const today = new Date().toISOString().split('T')[0];
-
-    if (doctorId) {
-      const docAttendance = await this.attendanceRepository.findOne({
-        where: {
-          staffId: doctorId,
-          branchId,
-          date: today,
-          status: STAFF_ATTENDANCE_STATUS.CHECKED_IN,
-        },
-        relations: { staff: true },
-      });
-      if (!docAttendance || !docAttendance.staff || docAttendance.staff.title !== STAFF_TITLE.DOCTOR) {
-        throw new BadRequestException('Bác sĩ yêu cầu không có lịch trực hoặc chưa check-in hôm nay tại chi nhánh này');
-      }
-      if (docAttendance.isAcceptingPatients === false) {
-        throw new BadRequestException('Bác sĩ yêu cầu hiện không nhận thêm bệnh nhân mới');
-      }
-    }
-
-    if (roomId) {
-      const assignments = await this.staffAssignmentRepository.find({
-        where: { roomId, branchId },
-      });
-      const staffIds = assignments.map((a) => a.staffId);
-
-      if (staffIds.length === 0) {
-        throw new BadRequestException('Phòng khám này hiện chưa được phân công nhân sự nào');
-      }
-
-      const activeAttendances = await this.attendanceRepository.find({
-        where: {
-          staffId: In(staffIds),
-          branchId,
-          date: today,
-          status: STAFF_ATTENDANCE_STATUS.CHECKED_IN,
-        },
-        relations: { staff: true },
-      });
-
-      const activeDoctors = activeAttendances.filter(
-        (a) => a.staff && a.staff.title === STAFF_TITLE.DOCTOR,
-      );
-
-      if (activeDoctors.length === 0) {
-        throw new BadRequestException('Phòng khám được chọn hiện không có bác sĩ nào đang hoạt động (chưa check-in hoặc đã check-out)');
-      }
-
-      const acceptingDoctors = activeDoctors.filter(
-        (a) => a.isAcceptingPatients !== false,
-      );
-
-      if (acceptingDoctors.length === 0) {
-        throw new BadRequestException('Phòng khám này hiện đã dừng nhận bệnh nhân mới (Bác sĩ đã bật cờ ngưng nhận bệnh)');
-      }
-    }
+    await validateRoomAndStaffOnDuty(
+      this.attendanceRepository,
+      this.staffAssignmentRepository,
+      this.roomRepository,
+      branchId,
+      roomId,
+      doctorId,
+    );
   }
 
   async execute(dto: CheckInDto): Promise<PatientVisitResponseDto> {
@@ -452,6 +492,9 @@ export class TransferRoomUseCase {
     private readonly staffAssignmentRepository: Repository<StaffAssignmentOrmEntity>,
     @Inject(IOrderRepositoryToken)
     private readonly orderRepository: IOrderRepository,
+    @Optional()
+    @InjectRepository(RoomOrmEntity)
+    private readonly roomRepository?: Repository<RoomOrmEntity>,
   ) {}
 
   private async validateRoomAndDoctor(
@@ -459,62 +502,14 @@ export class TransferRoomUseCase {
     roomId?: string,
     doctorId?: string,
   ): Promise<void> {
-    const today = new Date().toISOString().split('T')[0];
-
-    if (doctorId) {
-      const docAttendance = await this.attendanceRepository.findOne({
-        where: {
-          staffId: doctorId,
-          branchId,
-          date: today,
-          status: STAFF_ATTENDANCE_STATUS.CHECKED_IN,
-        },
-        relations: { staff: true },
-      });
-      if (!docAttendance || !docAttendance.staff || docAttendance.staff.title !== STAFF_TITLE.DOCTOR) {
-        throw new BadRequestException('Bác sĩ yêu cầu không có lịch trực hoặc chưa check-in hôm nay tại chi nhánh này');
-      }
-      if (docAttendance.isAcceptingPatients === false) {
-        throw new BadRequestException('Bác sĩ yêu cầu hiện không nhận thêm bệnh nhân mới');
-      }
-    }
-
-    if (roomId) {
-      const assignments = await this.staffAssignmentRepository.find({
-        where: { roomId, branchId },
-      });
-      const staffIds = assignments.map((a) => a.staffId);
-
-      if (staffIds.length === 0) {
-        throw new BadRequestException('Phòng khám này hiện chưa được phân công nhân sự nào');
-      }
-
-      const activeAttendances = await this.attendanceRepository.find({
-        where: {
-          staffId: In(staffIds),
-          branchId,
-          date: today,
-          status: STAFF_ATTENDANCE_STATUS.CHECKED_IN,
-        },
-        relations: { staff: true },
-      });
-
-      const activeDoctors = activeAttendances.filter(
-        (a) => a.staff && a.staff.title === STAFF_TITLE.DOCTOR,
-      );
-
-      if (activeDoctors.length === 0) {
-        throw new BadRequestException('Phòng khám được chọn hiện không có bác sĩ nào đang hoạt động (chưa check-in hoặc đã check-out)');
-      }
-
-      const acceptingDoctors = activeDoctors.filter(
-        (a) => a.isAcceptingPatients !== false,
-      );
-
-      if (acceptingDoctors.length === 0) {
-        throw new BadRequestException('Phòng khám này hiện đã dừng nhận bệnh nhân mới (Bác sĩ đã bật cờ ngưng nhận bệnh)');
-      }
-    }
+    await validateRoomAndStaffOnDuty(
+      this.attendanceRepository,
+      this.staffAssignmentRepository,
+      this.roomRepository,
+      branchId,
+      roomId,
+      doctorId,
+    );
   }
 
   async execute(id: string, dto: TransferRoomDto): Promise<PatientVisitResponseDto> {
@@ -658,7 +653,10 @@ export class AcceptPatientUseCase {
     let newStatus = visit.status;
     if (visit.status === PATIENT_VISIT_STATUS.WAITING_CLINICAL_EXAM) {
       newStatus = PATIENT_VISIT_STATUS.IN_CLINICAL_EXAM;
-    } else if (visit.status === PATIENT_VISIT_STATUS.WAITING_CONCLUSION) {
+    } else if (
+      visit.status === PATIENT_VISIT_STATUS.WAITING_CONCLUSION ||
+      visit.status === PATIENT_VISIT_STATUS.ALL_SERVICES_DONE
+    ) {
       newStatus = PATIENT_VISIT_STATUS.IN_CONCLUSION;
     } else if (visit.status === PATIENT_VISIT_STATUS.WAITING_SERVICE) {
       newStatus = PATIENT_VISIT_STATUS.IN_SERVICE;
@@ -714,7 +712,9 @@ export class AcceptPatientUseCase {
 
     const title = attendance.staff?.title;
     if (
-      (visit.status === PATIENT_VISIT_STATUS.WAITING_CLINICAL_EXAM || visit.status === PATIENT_VISIT_STATUS.WAITING_CONCLUSION) &&
+      (visit.status === PATIENT_VISIT_STATUS.WAITING_CLINICAL_EXAM ||
+        visit.status === PATIENT_VISIT_STATUS.WAITING_CONCLUSION ||
+        visit.status === PATIENT_VISIT_STATUS.ALL_SERVICES_DONE) &&
       title &&
       title !== STAFF_TITLE.DOCTOR
     ) {

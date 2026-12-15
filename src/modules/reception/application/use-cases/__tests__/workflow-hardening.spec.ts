@@ -224,6 +224,30 @@ describe('Reception workflow hardening', () => {
       const result = await useCase.execute('visit-1', { roomId: 'room-1' } as any);
       expect(result.status).toBe(PATIENT_VISIT_STATUS.WAITING_SERVICE);
     });
+
+    it('allows transferring to a LABORATORY room when a TECHNICIAN is checked in', async () => {
+      const visitRepository = {
+        findById: jest.fn(async () => visitModel({ status: PATIENT_VISIT_STATUS.PENDING_PAYMENT })),
+        save: jest.fn(async (data: any) => visitModel(data)),
+      };
+      const orderRepository = { findByVisitId: jest.fn(async () => ({ items: [orderItem({ isPaid: true })] })) };
+      const onDutyTech = { staffId: 'tech-1', isAcceptingPatients: true, staff: { title: STAFF_TITLE.TECHNICIAN } };
+      const attendanceRepository = { findOne: jest.fn(), find: jest.fn(async () => [onDutyTech]) };
+      const assignmentRepository = { find: jest.fn(async () => [{ staffId: 'tech-1', roomId: 'lab-1' }]) };
+      const roomRepository = { findOne: jest.fn(async () => ({ id: 'lab-1', type: 'LABORATORY' })) };
+      const useCase = new TransferRoomUseCase(
+        visitRepository as any,
+        attendanceRepository as any,
+        assignmentRepository as any,
+        orderRepository as any,
+        roomRepository as any,
+      );
+      const result = await useCase.execute('visit-1', {
+        roomId: 'lab-1',
+        status: PATIENT_VISIT_STATUS.WAITING_SERVICE,
+      } as any);
+      expect(result.status).toBe(PATIENT_VISIT_STATUS.WAITING_SERVICE);
+    });
   });
 
   describe('CompletePatientUseCase (conclusion)', () => {

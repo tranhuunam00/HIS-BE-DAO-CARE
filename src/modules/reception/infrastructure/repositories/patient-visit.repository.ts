@@ -140,8 +140,18 @@ export class PatientVisitRepository implements IPatientVisitRepository {
   }
 
   async save(visit: Omit<PatientVisit, 'id'> & { id?: string }): Promise<PatientVisit> {
-    const entity = this.ormRepository.create(visit);
-    const saved = await this.ormRepository.save(entity);
+    const payload: any = { ...visit };
+    delete payload.currentRoom;
+    delete payload.currentDoctor;
+    delete payload.currentNurse;
+    delete payload.patient;
+    delete payload.branch;
+    const entity = this.ormRepository.create(payload);
+    const saved = (await this.ormRepository.save(entity as any)) as PatientVisitOrmEntity;
+    if (saved?.id) {
+      const reloaded = await this.findById(saved.id);
+      if (reloaded) return reloaded;
+    }
     return this.mapToDomain(saved);
   }
 
