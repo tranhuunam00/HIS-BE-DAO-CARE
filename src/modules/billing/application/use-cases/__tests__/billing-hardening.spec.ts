@@ -3,6 +3,7 @@ import { CreatePaymentUseCase, PAYMENT_MESSAGES } from '../create-payment.use-ca
 import { EnsureOrderForVisitUseCase, GetOrderByVisitUseCase } from '../get-order-by-visit.use-case';
 import { ORDER_ITEM_MESSAGES, UpdateOrderItemUseCase } from '../update-order-item.use-case';
 import { AddOrderItemUseCase } from '../add-order-item.use-case';
+import { RefundOrderUseCase } from '../refund-order.use-case';
 import { OrderOrmEntity } from '../../../infrastructure/database/order.entity';
 import { OrderItemOrmEntity } from '../../../infrastructure/database/order-item.entity';
 import { PatientVisitOrmEntity } from '../../../../reception/infrastructure/database/patient-visit.entity';
@@ -192,6 +193,43 @@ describe('Billing hardening', () => {
         new ForbiddenException(FEATURE_DISABLED_MESSAGES.REFUND),
       );
       expect(refundOrderUseCase.execute).not.toHaveBeenCalled();
+    });
+
+    it('uses pessimistic_write lock and nextSequenceCode without colliding on refund payment codes', async () => {
+      const paidOrder = {
+        id: 'order-1',
+        orderCode: 'ORD261215-0001',
+        visitId: 'visit-1',
+        patientId: 'patient-1',
+        status: ORDER_STATUS.PAID,
+        totalAmount: 100000,
+        items: [{ id: 'item-1', status: ORDER_ITEM_STATUS.PENDING, price: 100000, quantity: 1 }],
+      };
+      const manager = {
+        findOne: jest.fn(async () => paidOrder),
+        findOneOrFail: jest.fn(async () => paidOrder),
+        query: jest.fn(async (sql: string) => (sql.includes('MAX(') ? [{ max: 4 }] : [])),
+        getRepository: jest.fn(() => ({
+          metadata: { tablePath: 'his.payments', findColumnWithPropertyName: () => ({ databaseName: 'payment_code' }) },
+        })),
+        create: jest.fn((_e: unknown, d: any) => d),
+        save: jest.fn(async (d: any) => d),
+      };
+      const dataSource = { transaction: jest.fn(async (cb: any) => cb(manager)) };
+
+      const result = await new RefundOrderUseCase(dataSource as any).execute('order-1', {
+        itemIds: ['item-1'],
+        paymentMethod: PAYMENT_METHOD.CASH,
+      });
+
+      expect(manager.findOne).toHaveBeenCalledWith(
+        OrderOrmEntity,
+        expect.objectContaining({ lock: { mode: 'pessimistic_write' } }),
+      );
+      expect(manager.save).toHaveBeenCalledWith(
+        expect.objectContaining({ paymentCode: expect.stringMatching(/^PAY\d{6}-0005$/), amount: -100000 }),
+      );
+      expect(result.status).toBe(ORDER_STATUS.CANCELLED);
     });
   });
 });

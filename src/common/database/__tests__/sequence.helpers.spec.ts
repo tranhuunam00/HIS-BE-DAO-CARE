@@ -5,6 +5,7 @@ import {
   PG_UNIQUE_VIOLATION,
   retryOnUniqueViolation,
   timeRangesOverlap,
+  todayIsoDate,
   toShortDate,
 } from '../sequence.helpers';
 
@@ -67,7 +68,9 @@ describe('sequence.helpers', () => {
     expect(timeRangesOverlap('08:30', '09:00', '09:00', '09:30')).toBe(false);
   });
 
-  it('formats yymmdd', () => {
+  it('formats yymmdd and computes clinic local date in Asia/Ho_Chi_Minh across midnight UTC boundary', () => {
     expect(toShortDate('2026-12-15')).toBe('261215');
+    // 22:30 UTC on Dec 14 is 05:30 AM Dec 15 in Asia/Ho_Chi_Minh (UTC+7)
+    expect(todayIsoDate(new Date('2026-12-14T22:30:00.000Z'))).toBe('2026-12-15');
   });
 });

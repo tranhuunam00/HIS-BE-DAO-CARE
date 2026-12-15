@@ -71,7 +71,10 @@ export class UpdateOrderItemUseCase {
     if (savedOrder && savedOrder.items) {
       const allCompleted = savedOrder.items.length > 0 && savedOrder.items.every(isItemFinished);
       const visit = await this.visitRepository.findOne({ where: { id: savedOrder.visitId } });
-      if (visit && !VISIT_TERMINAL_STATUSES.includes(visit.status)) {
+      const inDoctorRoom =
+        visit?.status === PATIENT_VISIT_STATUS.IN_CLINICAL_EXAM ||
+        visit?.status === PATIENT_VISIT_STATUS.IN_CONCLUSION;
+      if (visit && !VISIT_TERMINAL_STATUSES.includes(visit.status) && !inDoctorRoom) {
         if (allCompleted) {
           if (visit.status !== PATIENT_VISIT_STATUS.ALL_SERVICES_DONE) {
             visit.status = PATIENT_VISIT_STATUS.ALL_SERVICES_DONE;

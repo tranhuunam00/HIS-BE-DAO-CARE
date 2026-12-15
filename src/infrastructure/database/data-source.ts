@@ -13,6 +13,10 @@ export const AppDataSource = new DataSource({
   password: process.env.DATABASE_PASSWORD || 'postgres',
   database: process.env.DATABASE_NAME || 'postgres',
   schema: process.env.DATABASE_SCHEMA || 'public',
+  extra: {
+    // Đồng bộ múi giờ phiên PostgreSQL với server Node.js (UTC+7) vì các cột timestamp dùng WITHOUT TIME ZONE.
+    options: '-c timezone=Asia/Ho_Chi_Minh',
+  },
   synchronize: false, // Must be false to enforce migrations
   logging: process.env.NODE_ENV === 'development',
   entities: [path.join(__dirname, '../../modules/**/*.entity.{ts,js}')],

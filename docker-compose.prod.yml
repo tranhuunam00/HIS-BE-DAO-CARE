@@ -1,0 +1,16 @@
+services:
+  his-be:
+    image: ${HIS_BE_IMAGE:-ghcr.io/tranhuunam00/his-be-dao-care:latest}
+    container_name: his-be-dao-care
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${HOST_PORT:-6201}:${PORT:-5000}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

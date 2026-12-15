@@ -6,10 +6,11 @@ import { PatientVisitOrmEntity } from '../../../reception/infrastructure/databas
 import { OrderResponseDto } from '../dtos/order.dto';
 import {
   ORDER_ITEM_STATUS,
+  ORDER_STATUS,
   PATIENT_VISIT_STATUS,
   VISIT_TERMINAL_STATUSES,
 } from '../../../../common/constants/workflow.constants';
-import { isItemFinished, sumActiveItems } from '../../../../common/domain/visit-status.policy';
+import { hasUnpaidActiveItems, isActiveItem, isItemFinished, sumActiveItems } from '../../../../common/domain/visit-status.policy';
 
 export const IOrderRepositoryToken = 'IOrderRepository';
 
@@ -50,11 +51,18 @@ export class DeleteOrderItemUseCase {
       throw new NotFoundException(`Failed to retrieve updated order`);
     }
 
-    const totalAmount = sumActiveItems(updatedOrder.items ?? []);
+    const remainingItems = updatedOrder.items ?? [];
+    const totalAmount = sumActiveItems(remainingItems);
+    const hasActiveItems = remainingItems.some(isActiveItem);
+    const nextOrderStatus =
+      hasActiveItems && !hasUnpaidActiveItems(remainingItems)
+        ? ORDER_STATUS.PAID
+        : updatedOrder.status;
 
     const savedOrder = await this.orderRepository.save({
       ...updatedOrder,
       totalAmount,
+      status: nextOrderStatus,
     });
 
     // Update patient visit status
@@ -67,6 +75,12 @@ export class DeleteOrderItemUseCase {
             visit.status = PATIENT_VISIT_STATUS.ALL_SERVICES_DONE;
             await this.visitRepository.save(visit);
           }
+        } else if (
+          visit.status === PATIENT_VISIT_STATUS.PENDING_PAYMENT &&
+          !hasUnpaidActiveItems(savedOrder.items)
+        ) {
+          visit.status = PATIENT_VISIT_STATUS.CLINICAL_EXAM_DONE;
+          await this.visitRepository.save(visit);
         }
       }
     }

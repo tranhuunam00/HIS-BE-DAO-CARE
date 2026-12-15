@@ -30,8 +30,8 @@ const ROLE_GRANTS: Record<string, string[]> = {
   ],
   DOCTOR: ['patient:read', 'appointment:read', 'visit:read', 'visit:write', 'visit:exam', 'order:read', 'order:write'],
   NURSE: ['patient:read', 'appointment:read', 'visit:read', 'visit:write', 'visit:exam', 'order:read', 'order:write'],
-  TECHNICIAN: ['patient:read', 'visit:read', 'visit:exam', 'order:read', 'order:write'],
-  ACCOUNTANT: ['patient:read', 'visit:read', 'order:read', 'payment:read', 'payment:write'],
+  TECHNICIAN: ['patient:read', 'visit:read', 'visit:write', 'visit:exam', 'order:read', 'order:write'],
+  ACCOUNTANT: ['patient:read', 'visit:read', 'visit:write', 'order:read', 'payment:read', 'payment:write'],
   PATIENT: ['patient:read', 'patient:write', 'appointment:read', 'appointment:write', 'visit:read'],
 };
 
