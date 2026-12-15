@@ -357,6 +357,38 @@ describe('Reception workflow hardening', () => {
     });
   });
 
+  describe('CompletePatientUseCase (conclusion with the exam fee item still open)', () => {
+    const make = (items: any[]) => {
+      const visitRepository = {
+        findById: jest.fn(async () =>
+          visitModel({ status: PATIENT_VISIT_STATUS.IN_CONCLUSION, currentRoomId: 'room-clinic', currentDoctorId: 'doctor-1' }),
+        ),
+        save: jest.fn(async (data: any) => visitModel(data)),
+      };
+      const orderRepository = { findByVisitId: jest.fn(async () => ({ items })), saveItem: jest.fn(async (item: any) => item) };
+      const capabilityRepository = { find: jest.fn(async () => [{ roomId: 'room-clinic', serviceId: 'svc-exam' }]) };
+      const useCase = new CompletePatientUseCase(visitRepository as any, orderRepository as any, { findOne: jest.fn() } as any, capabilityRepository as any);
+      return { useCase, orderRepository, visitRepository };
+    };
+    const lab = orderItem({ id: 'lab', serviceId: 'svc-lab', isPaid: true, status: ORDER_ITEM_STATUS.COMPLETED, resultStatus: ORDER_ITEM_RESULT_STATUS.COMPLETED });
+
+    it('closes the paid exam item of the clinic room and completes the visit', async () => {
+      const exam = orderItem({ id: 'exam', serviceId: 'svc-exam', isPaid: true, status: ORDER_ITEM_STATUS.PENDING, resultStatus: 'NONE' });
+      const { useCase, orderRepository } = make([exam, lab]);
+      const result = await useCase.execute('visit-1');
+      expect(orderRepository.saveItem).toHaveBeenCalledWith(expect.objectContaining({ id: 'exam', status: ORDER_ITEM_STATUS.COMPLETED, performedById: 'doctor-1' }));
+      expect(result.status).toBe(PATIENT_VISIT_STATUS.COMPLETED);
+    });
+
+    it('refuses (and closes nothing) while the exam fee is unpaid', async () => {
+      const exam = orderItem({ id: 'exam', serviceId: 'svc-exam', isPaid: false, status: ORDER_ITEM_STATUS.PENDING, resultStatus: 'NONE' });
+      const { useCase, orderRepository, visitRepository } = make([exam, lab]);
+      await expect(useCase.execute('visit-1')).rejects.toThrow(/chưa thanh toán/);
+      expect(orderRepository.saveItem).not.toHaveBeenCalled();
+      expect(visitRepository.save).not.toHaveBeenCalled();
+    });
+  });
+
   describe('CompletePatientUseCase (doctor finishes the exam)', () => {
     const makeExamComplete = (items: any[], roomServiceIds: string[]) => {
       const visitRepository = {

@@ -95,6 +95,16 @@ describe('visit-status.policy', () => {
       ).toBeNull();
     });
 
+    it('lets a patient return for conclusion while only the clinical exam fee item is still open', () => {
+      const exam = item({ isPaid: true, status: 'PENDING', service: { category: 'EXAMINATION' } });
+      const lab = item({ isPaid: true, status: 'COMPLETED', resultStatus: 'COMPLETED', service: { category: 'LAB_TEST' } });
+      expect(validateTransfer(PATIENT_VISIT_STATUS.IN_SERVICE, PATIENT_VISIT_STATUS.WAITING_CONCLUSION, [exam, lab])).toBeNull();
+      const labPending = item({ isPaid: true, status: 'IN_PROGRESS', service: { category: 'LAB_TEST' } });
+      expect(validateTransfer(PATIENT_VISIT_STATUS.IN_SERVICE, PATIENT_VISIT_STATUS.WAITING_CONCLUSION, [exam, labPending])).toMatch(
+        /chưa thể chuyển kết luận/,
+      );
+    });
+
     it('allows the first clinical dispatch of an admitted patient', () => {
       expect(validateTransfer(PATIENT_VISIT_STATUS.ADMITTED, PATIENT_VISIT_STATUS.WAITING_CLINICAL_EXAM, [])).toBeNull();
     });

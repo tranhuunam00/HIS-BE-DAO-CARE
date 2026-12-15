@@ -46,4 +46,5 @@ export const CLINICAL_MESSAGES = {
   MEDICATION_NOT_FOUND: 'Thuốc không tồn tại hoặc đã ngừng sử dụng',
   MEDICATION_NAME_REQUIRED: 'Thuốc ngoài danh mục phải có tên thuốc',
   ALLERGY_CONFLICT: 'Đơn thuốc có thuốc trùng với dị ứng của bệnh nhân. Ghi lý do nếu vẫn kê.',
+  DUPLICATE_MEDICATION: 'Một thuốc chỉ được kê một dòng trong đơn — sửa số lượng/cách dùng ở dòng đã có.',
 } as const;

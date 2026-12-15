@@ -280,7 +280,8 @@ describe('Rooms, Resources & Staff Use Cases', () => {
         { provide: IResourceRepositoryToken, useValue: mockResourceRepository },
         { provide: IStaffRepositoryToken, useValue: mockStaffRepository },
         { provide: IStaffAssignmentRepositoryToken, useValue: mockStaffAssignmentRepository },
-        { provide: DataSource, useValue: { getRepository: jest.fn() } },
+        // Mặc định: nhân sự chưa có tài khoản (đồng bộ phạm vi chi nhánh bỏ qua)
+        { provide: DataSource, useValue: { getRepository: jest.fn(() => ({ findOneBy: jest.fn(async () => null) })) } },
       ],
     }).compile();
 
@@ -447,6 +448,16 @@ describe('Rooms, Resources & Staff Use Cases', () => {
       expect(res.branchId).toBe('branch-1111');
       expect(res.roomId).toBe('room-1111');
       expect(res.isPrimary).toBe(true);
+    });
+
+    it('fills the branch "waiting for room" row instead of leaving an empty duplicate', async () => {
+      const now = new Date();
+      assignmentsDb.set('placeholder-1', new StaffAssignment('placeholder-1', 'staff-1111', 'branch-1111', null, null, true, now, now));
+      const res = await assignStaffUseCase.execute('staff-1111', { branchId: 'branch-1111', roomId: 'room-1111', isPrimary: true });
+      const rows = Array.from(assignmentsDb.values()).filter((a) => a.staffId === 'staff-1111' && a.branchId === 'branch-1111');
+      expect(res.id).toBe('placeholder-1');
+      expect(rows).toHaveLength(1);
+      expect(rows[0].roomId).toBe('room-1111');
     });
   });
 });

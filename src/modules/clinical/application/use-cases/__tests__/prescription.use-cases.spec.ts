@@ -43,6 +43,13 @@ describe('SavePrescriptionUseCase (kê đơn + kiểm tra dị ứng)', () => {
     expect(second.items.map((i) => i.medicationName)).toEqual(['Amoxicillin']);
   });
 
+  it('rejects the same catalog drug on two lines', async () => {
+    await expect(
+      useCase.execute('v1', { items: [{ medicationId: 'm-amox', quantity: 14 }, { medicationId: 'm-amox', quantity: 1 }] }),
+    ).rejects.toThrow(CLINICAL_MESSAGES.DUPLICATE_MEDICATION);
+    expect(repo.prescriptions.get('v1')).toBeUndefined();
+  });
+
   it('rejects unknown catalog drugs and nameless off-catalog drugs', async () => {
     await expect(
       useCase.execute('v1', { items: [{ medicationId: '00000000-0000-0000-0000-000000000000', quantity: 1 }] }),

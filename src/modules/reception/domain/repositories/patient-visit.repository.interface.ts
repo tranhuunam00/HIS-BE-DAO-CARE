@@ -3,6 +3,8 @@ import { PatientVisit } from '../entities/patient-visit.model';
 export interface IPatientVisitRepository {
   findAll(filters: {
     branchId?: string;
+    /** Giới hạn theo phạm vi chi nhánh của tài khoản; mảng rỗng => không có dữ liệu */
+    branchIds?: string[];
     roomId?: string;
     status?: string;
     date?: string;

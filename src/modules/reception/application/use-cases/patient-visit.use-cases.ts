@@ -126,6 +126,7 @@ export class ListPatientVisitsUseCase {
 
   async execute(filters: {
     branchId?: string;
+    branchIds?: string[];
     roomId?: string;
     status?: string;
     date?: string;
@@ -891,11 +892,15 @@ export class CompletePatientUseCase {
       }
       newStatus = PATIENT_VISIT_STATUS.COMPLETED;
     } else if (visit.status === PATIENT_VISIT_STATUS.IN_CONCLUSION) {
-      if (hasUnfinishedItems(items)) {
-        throw new BadRequestException('Còn dịch vụ chưa thực hiện xong hoặc chưa có kết quả, chưa thể kết thúc lượt khám.');
-      }
+      // Kiểm tra tiền trước: không tự đóng dịch vụ khám khi chưa thu tiền
       if (hasUnpaidActiveItems(items)) {
         throw new BadRequestException('Còn dịch vụ chưa thanh toán, chưa thể kết thúc lượt khám.');
+      }
+      // Bệnh nhân có thể quay lại kết luận khi dịch vụ khám lâm sàng còn mở (bác sĩ chưa bấm hoàn thành khám
+      // trước khi gửi đi CLS) → bác sĩ kết luận tại phòng khám thì đóng luôn dịch vụ khám của phòng này
+      items = await this.completeRoomServices(visit, items);
+      if (hasUnfinishedItems(items)) {
+        throw new BadRequestException('Còn dịch vụ chưa thực hiện xong hoặc chưa có kết quả, chưa thể kết thúc lượt khám.');
       }
       newStatus = PATIENT_VISIT_STATUS.COMPLETED;
     } else {

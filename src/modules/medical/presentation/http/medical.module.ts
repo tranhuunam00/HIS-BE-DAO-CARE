@@ -1,3 +1,4 @@
+import { ImportIcd10UseCase, ImportMedicationsUseCase } from '../../application/use-cases/import-catalog.use-case';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -108,6 +109,8 @@ import { ToggleMedicationStatusUseCase } from '../../application/use-cases/toggl
     CreateMedicationUseCase,
     UpdateMedicationUseCase,
     ToggleMedicationStatusUseCase,
+    ImportIcd10UseCase,
+    ImportMedicationsUseCase,
     StorageService,
   ],
   exports: [

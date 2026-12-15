@@ -12,7 +12,11 @@ export interface WorkflowOrderItem {
   status: string;
   isPaid?: boolean | null;
   resultStatus?: string | null;
+  service?: { category?: string | null } | null;
 }
+
+/** Dịch vụ khám lâm sàng (tiền khám): bác sĩ đóng mục này khi kết luận, không do phòng CLS thực hiện. */
+export const isClinicalExamItem = (item: WorkflowOrderItem): boolean => item.service?.category === 'EXAMINATION';
 
 export const isActiveItem = (item: WorkflowOrderItem): boolean => item.status !== ORDER_ITEM_STATUS.CANCELLED;
 
@@ -97,7 +101,12 @@ export function validateTransfer(
       return 'Bệnh nhân còn dịch vụ chưa thanh toán, vui lòng thu tiền trước khi chuyển phòng thực hiện.';
     }
   }
-  if (targetStatus === PATIENT_VISIT_STATUS.WAITING_CONCLUSION && hasUnfinishedItems(items)) {
+  // Dịch vụ khám lâm sàng còn mở là bình thường (bác sĩ quên bấm "Hoàn thành khám" trước khi gửi đi CLS);
+  // bác sĩ sẽ đóng nó khi kết luận. Chỉ chặn khi còn dịch vụ CLS chưa xong/chưa có kết quả.
+  if (
+    targetStatus === PATIENT_VISIT_STATUS.WAITING_CONCLUSION &&
+    items.some((item) => !isItemFinished(item) && !isClinicalExamItem(item))
+  ) {
     return 'Còn dịch vụ chưa thực hiện xong hoặc chưa có kết quả, chưa thể chuyển kết luận.';
   }
   return null;

@@ -7,6 +7,7 @@ import { Room } from '../../../domain/entities/room.model';
 import { Staff } from '../../../domain/entities/staff.model';
 import { StaffAssignment } from '../../../domain/entities/staff-assignment.model';
 import { NotFoundException } from '@nestjs/common';
+import { DataSource } from 'typeorm';
 
 describe('AssignStaffsToRoomUseCase', () => {
   let useCase: AssignStaffsToRoomUseCase;
@@ -125,6 +126,8 @@ describe('AssignStaffsToRoomUseCase', () => {
           provide: IStaffAssignmentRepositoryToken,
           useValue: mockStaffAssignmentRepository,
         },
+        // Nhân sự test chưa có tài khoản: đồng bộ phạm vi chi nhánh bỏ qua
+        { provide: DataSource, useValue: { getRepository: jest.fn(() => ({ findOneBy: jest.fn(async () => null) })) } },
       ],
     }).compile();
 

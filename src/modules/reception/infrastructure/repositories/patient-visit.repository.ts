@@ -77,6 +77,7 @@ export class PatientVisitRepository implements IPatientVisitRepository {
 
   async findAll(filters: {
     branchId?: string;
+    branchIds?: string[];
     roomId?: string;
     status?: string;
     date?: string;
@@ -104,6 +105,10 @@ export class PatientVisitRepository implements IPatientVisitRepository {
     }
     if (filters.branchId) {
       query.andWhere('visit.branchId = :branchId', { branchId: filters.branchId });
+    }
+    if (filters.branchIds) {
+      if (filters.branchIds.length === 0) return [];
+      query.andWhere('visit.branchId IN (:...branchIds)', { branchIds: filters.branchIds });
     }
     if (filters.roomId) {
       query.andWhere('visit.currentRoomId = :roomId', { roomId: filters.roomId });

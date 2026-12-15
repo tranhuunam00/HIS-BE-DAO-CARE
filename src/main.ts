@@ -1,3 +1,4 @@
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
@@ -6,7 +7,9 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Nhập danh mục (ICD-10/thuốc) gửi tới vài nghìn dòng một lần → nới giới hạn JSON (mặc định 100kb)
+  app.useBodyParser('json', { limit: '2mb' });
 
   // Thiết lập tiền tố API toàn cục
   app.setGlobalPrefix('api/v1');

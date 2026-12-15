@@ -131,7 +131,7 @@ export class ListAppointmentsUseCase {
     private readonly repository: IAppointmentRepository,
   ) {}
 
-  async execute(filters: { patientId?: string; branchId?: string; doctorId?: string; date?: string; status?: string; phone?: string; startDate?: string; endDate?: string }): Promise<AppointmentResponseDto[]> {
+  async execute(filters: { patientId?: string; branchId?: string; branchIds?: string[]; doctorId?: string; date?: string; status?: string; phone?: string; startDate?: string; endDate?: string }): Promise<AppointmentResponseDto[]> {
     const list = await this.repository.findAll(filters);
     return list.map(mapAppointmentToDto);
   }

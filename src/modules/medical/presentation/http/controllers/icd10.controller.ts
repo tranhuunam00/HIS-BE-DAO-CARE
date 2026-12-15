@@ -8,6 +8,8 @@ import { ListIcd10UseCase } from '../../../application/use-cases/list-icd10.use-
 import { GetIcd10UseCase } from '../../../application/use-cases/get-icd10.use-case';
 import { CreateIcd10UseCase } from '../../../application/use-cases/create-icd10.use-case';
 import { UpdateIcd10UseCase } from '../../../application/use-cases/update-icd10.use-case';
+import { ImportIcd10UseCase } from '../../../application/use-cases/import-catalog.use-case';
+import { CatalogImportDto, CatalogImportResultDto } from '../../../application/dtos/catalog-import.dto';
 import {
   CreateIcd10Dto,
   UpdateIcd10Dto,
@@ -25,7 +27,17 @@ export class Icd10Controller {
     private readonly getIcd10UseCase: GetIcd10UseCase,
     private readonly createIcd10UseCase: CreateIcd10UseCase,
     private readonly updateIcd10UseCase: UpdateIcd10UseCase,
+    private readonly importIcd10UseCase: ImportIcd10UseCase,
   ) {}
+
+  @Post('import')
+  @RequirePermissions('icd10:write')
+  @ApiOperation({ summary: 'Nhập hàng loạt mã ICD-10 (thêm mới hoặc cập nhật tên theo mã)' })
+  @ApiResponse({ status: 201, type: CatalogImportResultDto })
+  @ApiResponse({ status: 400, description: 'File rỗng hoặc quá số dòng cho phép' })
+  async import(@Body() dto: CatalogImportDto): Promise<CatalogImportResultDto> {
+    return await this.importIcd10UseCase.execute(dto.items);
+  }
 
   @Get()
   @RequirePermissions(PERMISSIONS.ICD10_READ)

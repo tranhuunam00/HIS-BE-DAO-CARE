@@ -4,7 +4,7 @@ import { IStaffRepositoryToken } from '../../domain/repositories/staff.repositor
 import type { IStaffRepository } from '../../domain/repositories/staff.repository.interface';
 import { CreateStaffDto, StaffResponseDto } from '../dtos/staff.dto';
 import { Staff } from '../../domain/entities/staff.model';
-import { ensureStaffUser } from './staff-user.helper';
+import { ensureStaffUser, syncStaffUserBranchScopes } from './staff-user.helper';
 import { IStaffAssignmentRepositoryToken } from '../../domain/repositories/staff-assignment.repository.interface';
 import type { IStaffAssignmentRepository } from '../../domain/repositories/staff-assignment.repository.interface';
 import { StaffAssignment } from '../../domain/entities/staff-assignment.model';
@@ -90,6 +90,7 @@ export class CreateStaffUseCase {
       await this.staffAssignmentRepository.save(
         new StaffAssignment(crypto.randomUUID(), saved.id, dto.branchId, dto.specialtyId ?? null, null, true, now, now),
       );
+      await syncStaffUserBranchScopes(this.dataSource, saved.id);
     }
     return {
       id: saved.id,

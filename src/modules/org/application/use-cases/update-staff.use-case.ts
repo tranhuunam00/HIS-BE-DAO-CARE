@@ -4,7 +4,7 @@ import { IStaffRepositoryToken } from '../../domain/repositories/staff.repositor
 import type { IStaffRepository } from '../../domain/repositories/staff.repository.interface';
 import { UpdateStaffDto, StaffResponseDto } from '../dtos/staff.dto';
 import { Staff } from '../../domain/entities/staff.model';
-import { ensureStaffUser } from './staff-user.helper';
+import { ensureStaffUser, syncStaffUserBranchScopes } from './staff-user.helper';
 
 @Injectable()
 export class UpdateStaffUseCase {
@@ -72,6 +72,10 @@ export class UpdateStaffUseCase {
     );
 
     const saved = await this.staffRepository.save(updatedStaff);
+    // Tài khoản vừa được tạo cho nhân sự cũ: cấp phạm vi theo nơi làm việc đã phân công
+    if (userId && userId !== staff.userId) {
+      await syncStaffUserBranchScopes(this.dataSource, staff.id);
+    }
     return {
       id: saved.id,
       fullName: saved.fullName,

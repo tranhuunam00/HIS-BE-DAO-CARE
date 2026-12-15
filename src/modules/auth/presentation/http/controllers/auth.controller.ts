@@ -20,6 +20,7 @@ import { PermissionsGuard } from '../guards/permissions.guard';
 import { RequirePermissions } from '../decorators/require-permissions.decorator';
 import type { Request } from 'express';
 import { ThrottlerGuard } from '@nestjs/throttler';
+import { LoginThrottlerGuard } from '../../../../../common/guards/keyed-throttler.guards';
 
 @ApiTags('Auth & Security')
 @Controller('auth')
@@ -65,7 +66,7 @@ export class AuthController {
   }
 
   @Post('login')
-  @UseGuards(ThrottlerGuard)
+  @UseGuards(LoginThrottlerGuard)
   @ApiResponse({ status: 429, description: 'Gửi quá nhiều yêu cầu' })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Đăng nhập vào hệ thống' })

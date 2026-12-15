@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../../../auth/presentation/http/guards/permissions.guard';
 import { RequirePermissions } from '../../../../auth/presentation/http/decorators/require-permissions.decorator';
+import { resolveBranchFilter, type BranchScopedUser } from '../../../../auth/application/services/branch-access';
 import { CurrentUser } from '../../../../auth/presentation/http/decorators/current-user.decorator';
 import { PERMISSIONS } from '../../../../../common/constants/permission.constants';
 import { PatientAccessService, type RequestUser } from '../../../infrastructure/services/patient-access.service';
@@ -72,7 +73,11 @@ export class PatientVisitController {
   ): Promise<PatientVisitResponseDto[]> {
     // Tài khoản bệnh nhân bắt buộc lọc theo hồ sơ của mình
     await this.patientAccess.assertCanAccessPatient(user, patientId);
-    return await this.listPatientVisitsUseCase.execute({ branchId, roomId, status, date, startDate, endDate, doctorId, serviceId, patientId });
+    // Nhân sự chỉ thấy lượt khám thuộc chi nhánh trong phạm vi tài khoản
+    const branchIds = this.patientAccess.isPatient(user)
+      ? undefined
+      : await resolveBranchFilter(this.dataSource, user as BranchScopedUser, branchId);
+    return await this.listPatientVisitsUseCase.execute({ branchId, branchIds, roomId, status, date, startDate, endDate, doctorId, serviceId, patientId });
   }
 
   @Get(':id')

@@ -55,6 +55,10 @@ export class AddOrderItemUseCase {
       price = this.getActivePriceAtDate(service.prices || [], order.createdAt || new Date());
     }
 
+    // Dịch vụ khám lâm sàng: ghi nhận bác sĩ đang khám để sau CLS điều phối bệnh nhân về đúng bác sĩ/phòng khám
+    const examDoctorId =
+      service.category === 'EXAMINATION' && currentVisit?.currentDoctorId ? currentVisit.currentDoctorId : undefined;
+
     // Save item
     await this.orderRepository.saveItem({
       orderId,
@@ -62,6 +66,7 @@ export class AddOrderItemUseCase {
       quantity,
       price,
       status: ORDER_ITEM_STATUS.PENDING,
+      ...(examDoctorId ? { performedById: examDoctorId } : {}),
     });
 
     // Recalculate order total amount

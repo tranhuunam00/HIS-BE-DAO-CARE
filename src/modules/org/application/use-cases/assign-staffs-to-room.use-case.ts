@@ -7,6 +7,8 @@ import { IStaffAssignmentRepositoryToken } from '../../domain/repositories/staff
 import type { IStaffAssignmentRepository } from '../../domain/repositories/staff-assignment.repository.interface';
 import { StaffAssignment } from '../../domain/entities/staff-assignment.model';
 import * as crypto from 'crypto';
+import { DataSource } from 'typeorm';
+import { syncStaffUserBranchScopes } from './staff-user.helper';
 
 @Injectable()
 export class AssignStaffsToRoomUseCase {
@@ -16,7 +18,8 @@ export class AssignStaffsToRoomUseCase {
     @Inject(IRoomRepositoryToken)
     private readonly roomRepository: IRoomRepository,
     @Inject(IStaffAssignmentRepositoryToken)
-    private readonly staffAssignmentRepository: IStaffAssignmentRepository
+    private readonly staffAssignmentRepository: IStaffAssignmentRepository,
+    private readonly dataSource: DataSource,
   ) {}
 
   async execute(roomId: string, staffIds: string[]): Promise<void> {
@@ -128,6 +131,11 @@ export class AssignStaffsToRoomUseCase {
         );
         await this.staffAssignmentRepository.save(newAssignment);
       }
+    }
+
+    // Tài khoản của nhân sự được vào chi nhánh của phòng vừa phân công
+    for (const staffId of staffIds) {
+      await syncStaffUserBranchScopes(this.dataSource, staffId);
     }
   }
 }

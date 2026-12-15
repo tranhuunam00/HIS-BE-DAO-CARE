@@ -10,6 +10,8 @@ import type { IStaffAssignmentRepository } from '../../domain/repositories/staff
 import { AssignStaffDto, StaffAssignmentResponseDto } from '../dtos/staff.dto';
 import { StaffAssignment } from '../../domain/entities/staff-assignment.model';
 import * as crypto from 'crypto';
+import { DataSource } from 'typeorm';
+import { syncStaffUserBranchScopes } from './staff-user.helper';
 
 @Injectable()
 export class AssignStaffUseCase {
@@ -21,7 +23,8 @@ export class AssignStaffUseCase {
     @Inject(IRoomRepositoryToken)
     private readonly roomRepository: IRoomRepository,
     @Inject(IStaffAssignmentRepositoryToken)
-    private readonly staffAssignmentRepository: IStaffAssignmentRepository
+    private readonly staffAssignmentRepository: IStaffAssignmentRepository,
+    private readonly dataSource: DataSource,
   ) {}
 
   async execute(staffId: string, dto: AssignStaffDto): Promise<StaffAssignmentResponseDto> {
@@ -55,7 +58,11 @@ export class AssignStaffUseCase {
     if (dto.id) {
       existing = existingAssignments.find((a) => a.id === dto.id);
     } else if (dto.roomId) {
-      existing = existingAssignments.find((a) => a.branchId === dto.branchId && a.roomId === dto.roomId);
+      // Phân công đúng phòng đã có → cập nhật; nếu chưa có mà cơ sở đang có dòng "chờ phân công" (chưa gán phòng,
+      // tạo lúc thêm nhân sự) thì điền phòng vào dòng đó thay vì để lại một dòng trống thừa.
+      existing =
+        existingAssignments.find((a) => a.branchId === dto.branchId && a.roomId === dto.roomId) ||
+        existingAssignments.find((a) => a.branchId === dto.branchId && !a.roomId);
     } else {
       existing = existingAssignments.find((a) => a.branchId === dto.branchId && !a.roomId);
     }
@@ -90,6 +97,7 @@ export class AssignStaffUseCase {
     );
 
     const saved = await this.staffAssignmentRepository.save(assignment);
+    await syncStaffUserBranchScopes(this.dataSource, staffId);
     return {
       id: saved.id,
       staffId: saved.staffId,

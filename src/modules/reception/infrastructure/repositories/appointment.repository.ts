@@ -43,7 +43,7 @@ export class AppointmentRepository implements IAppointmentRepository {
     );
   }
 
-  async findAll(filters: { patientId?: string; branchId?: string; doctorId?: string; date?: string; status?: string; phone?: string; startDate?: string; endDate?: string }): Promise<Appointment[]> {
+  async findAll(filters: { patientId?: string; branchId?: string; branchIds?: string[]; doctorId?: string; date?: string; status?: string; phone?: string; startDate?: string; endDate?: string }): Promise<Appointment[]> {
     const query = this.ormRepository.createQueryBuilder('appointment')
       .leftJoinAndSelect('appointment.patient', 'patient')
       .leftJoinAndSelect('appointment.doctor', 'doctor')
@@ -55,6 +55,10 @@ export class AppointmentRepository implements IAppointmentRepository {
     }
     if (filters.branchId) {
       query.andWhere('appointment.branchId = :branchId', { branchId: filters.branchId });
+    }
+    if (filters.branchIds) {
+      if (filters.branchIds.length === 0) return [];
+      query.andWhere('appointment.branchId IN (:...branchIds)', { branchIds: filters.branchIds });
     }
     if (filters.doctorId) {
       query.andWhere('appointment.doctorId = :doctorId', { doctorId: filters.doctorId });

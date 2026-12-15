@@ -1,5 +1,8 @@
 import { Controller, Get, Post, Put, Param, Body, Query, UseGuards, Req, HttpCode } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { DataSource } from 'typeorm';
+import { StaffAwareThrottlerGuard } from '../../../../../common/guards/keyed-throttler.guards';
+import { resolveBranchFilter, type BranchScopedUser } from '../../../../auth/application/services/branch-access';
 import { PUBLIC_THROTTLE } from '../../../../../common/constants/throttle.constants';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
@@ -26,6 +29,7 @@ export class AppointmentController {
     private readonly createAuditLogUseCase: CreateAuditLogUseCase,
     private readonly patientAccess: PatientAccessService,
     private readonly getDoctorBusySlotsUseCase: GetDoctorBusySlotsUseCase,
+    private readonly dataSource: DataSource,
   ) {}
 
   @Get('busy-slots')
@@ -68,7 +72,11 @@ export class AppointmentController {
     @Query('endDate') endDate?: string,
   ): Promise<AppointmentResponseDto[]> {
     await this.patientAccess.assertCanAccessPatient(user, patientId);
-    return await this.listAppointmentsUseCase.execute({ patientId, branchId, doctorId, date, status, phone, startDate, endDate });
+    // Nhân sự chỉ thấy lịch hẹn thuộc chi nhánh trong phạm vi tài khoản
+    const branchIds = this.patientAccess.isPatient(user)
+      ? undefined
+      : await resolveBranchFilter(this.dataSource, user as BranchScopedUser, branchId);
+    return await this.listAppointmentsUseCase.execute({ patientId, branchId, branchIds, doctorId, date, status, phone, startDate, endDate });
   }
 
   @Get(':id')
@@ -84,7 +92,8 @@ export class AppointmentController {
   }
 
   @Post()
-  @UseGuards(ThrottlerGuard, OptionalJwtAuthGuard)
+  // Xác thực trước để biết là nhân sự (không giới hạn) hay khách/bệnh nhân (giới hạn chống spam)
+  @UseGuards(OptionalJwtAuthGuard, StaffAwareThrottlerGuard)
   @ApiOperation({
     summary: 'Tạo lịch hẹn mới (Public - hỗ trợ đặt lịch không login)',
     description:

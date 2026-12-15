@@ -27,6 +27,14 @@ export class SavePrescriptionUseCase {
     const blockReason = getEditBlockReason(visit.status, record?.status);
     if (blockReason) throw new BadRequestException(blockReason);
 
+    // Cùng một thuốc trong danh mục kê 2 dòng dễ cộng dồn quá liều → gộp vào một dòng
+    const seen = new Set<string>();
+    for (const input of dto.items) {
+      if (!input.medicationId) continue;
+      if (seen.has(input.medicationId)) throw new BadRequestException(CLINICAL_MESSAGES.DUPLICATE_MEDICATION);
+      seen.add(input.medicationId);
+    }
+
     const items = await this.resolveItems(dto.items);
 
     const allergies = await this.repository.listAllergies(visit.patientId);

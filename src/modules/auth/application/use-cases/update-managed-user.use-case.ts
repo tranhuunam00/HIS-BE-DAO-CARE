@@ -63,6 +63,7 @@ export class UpdateManagedUserUseCase {
       user.email = dto.email;
     }
 
+    let nextScopeBranchIds: string[] | null = null;
     const nextDefaultBranchId = dto.defaultBranchId ?? user.defaultBranchId;
     if (nextDefaultBranchId) {
       const nextScopeMode = dto.branchScopeMode ?? user.branchScopeMode ?? BranchScopeMode.SPECIFIC;
@@ -70,7 +71,7 @@ export class UpdateManagedUserUseCase {
       const scope = await normalizeBranchScope(this.dataSource, nextDefaultBranchId, nextScopeMode, nextBranchIds);
       user.defaultBranchId = nextDefaultBranchId;
       user.branchScopeMode = scope.branchScopeMode;
-      await replaceUserBranchScopes(this.dataSource, id, scope.branchIds);
+      nextScopeBranchIds = scope.branchIds;
     }
 
     if (typeof dto.bypassIpRestriction === 'boolean') {
@@ -85,7 +86,12 @@ export class UpdateManagedUserUseCase {
       user.failedLoginLimit = dto.failedLoginLimit ?? null;
     }
 
+    // Không để quan hệ branchScopes (nạp lúc đầu, đã cũ) ghi đè phạm vi mới: lưu user trước, ghi phạm vi sau
+    delete (user as Partial<UserOrmEntity>).branchScopes;
     await userRepository.save(user);
+    if (nextScopeBranchIds) {
+      await replaceUserBranchScopes(this.dataSource, id, nextScopeBranchIds);
+    }
 
     const hydrated = await userRepository.findOneOrFail({
       where: { id },

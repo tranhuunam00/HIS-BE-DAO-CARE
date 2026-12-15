@@ -1,3 +1,5 @@
+import { ImportMedicationsUseCase } from '../../../application/use-cases/import-catalog.use-case';
+import { CatalogImportDto, CatalogImportResultDto } from '../../../application/dtos/catalog-import.dto';
 import { Controller, Get, Post, Put, Patch, Param, Body, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
@@ -26,7 +28,17 @@ export class MedicationController {
     private readonly createMedicationUseCase: CreateMedicationUseCase,
     private readonly updateMedicationUseCase: UpdateMedicationUseCase,
     private readonly toggleMedicationStatusUseCase: ToggleMedicationStatusUseCase,
+    private readonly importMedicationsUseCase: ImportMedicationsUseCase,
   ) {}
+
+  @Post('import')
+  @RequirePermissions('medication:write')
+  @ApiOperation({ summary: 'Nhập hàng loạt danh mục thuốc (thêm mới hoặc cập nhật theo mã thuốc)' })
+  @ApiResponse({ status: 201, type: CatalogImportResultDto })
+  @ApiResponse({ status: 400, description: 'File rỗng hoặc quá số dòng cho phép' })
+  async import(@Body() dto: CatalogImportDto): Promise<CatalogImportResultDto> {
+    return await this.importMedicationsUseCase.execute(dto.items);
+  }
 
   @Get()
   @RequirePermissions(PERMISSIONS.MEDICATION_READ)
