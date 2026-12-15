@@ -5,7 +5,7 @@ import type { IAppointmentRepository } from '../../domain/repositories/appointme
 import type { IPatientRepository } from '../../domain/repositories/patient.repository.interface';
 import { IPatientRepositoryToken, patientCodePrefix, normalizePersonName } from './patient.use-cases';
 import type { Patient } from '../../domain/entities/patient.model';
-import { CreateAppointmentDto, UpdateAppointmentDto, AppointmentResponseDto, CancelAppointmentDto } from '../dtos/appointment.dto';
+import { CreateAppointmentDto, UpdateAppointmentDto, AppointmentResponseDto, CancelAppointmentDto, DoctorBusySlotsQueryDto, BusySlotDto } from '../dtos/appointment.dto';
 import {
   APPOINTMENT_ACTIVE_STATUSES,
   APPOINTMENT_STATUS,
@@ -190,7 +190,7 @@ export class CreateAppointmentUseCase {
           patientCode: await this.patientRepository.nextCode(patientCodePrefix()),
           fullName: dto.patientFullName?.trim() || DEFAULT_GUEST_NAME,
           dob: dto.patientDob || null,
-          gender: PATIENT_GENDER.OTHER,
+          gender: dto.patientGender || PATIENT_GENDER.OTHER,
           phone: guestPhone,
           email: null,
           address: null,
@@ -338,5 +338,27 @@ export class CancelAppointmentUseCase {
       cancelledByPatient: actor.isPatient,
     });
     return mapAppointmentToDto(updated);
+  }
+}
+
+
+/**
+ * Khung giờ bận của bác sĩ trong ngày (công khai cho app bệnh nhân hiển thị "đã kín").
+ * Bận = lịch hẹn chưa hủy, đúng quy tắc trùng lịch của validateAppointmentSlot. Không trả thông tin bệnh nhân.
+ */
+@Injectable()
+export class GetDoctorBusySlotsUseCase {
+  constructor(
+    @Inject(IAppointmentRepositoryToken)
+    private readonly repository: IAppointmentRepository,
+  ) {}
+
+  async execute(query: DoctorBusySlotsQueryDto): Promise<BusySlotDto[]> {
+    const appointments = await this.repository.getDoctorAppointments(query.doctorId, query.date);
+    return appointments
+      .filter((appointment) => appointment.status !== APPOINTMENT_STATUS.CANCELLED)
+      .filter((appointment) => !query.branchId || appointment.branchId === query.branchId)
+      .map((appointment) => ({ startTime: appointment.startTime, endTime: appointment.endTime }))
+      .sort((a, b) => a.startTime.localeCompare(b.startTime));
   }
 }

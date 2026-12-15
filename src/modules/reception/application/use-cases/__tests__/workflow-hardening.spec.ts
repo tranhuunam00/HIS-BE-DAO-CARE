@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import {
   CheckInUseCase,
   CompletePatientUseCase,
+  GetVisitServicesUseCase,
   TransferRoomUseCase,
   UpdateVitalSignsUseCase,
   mapVisitToDto,
@@ -10,8 +11,7 @@ import {
   APPOINTMENT_MESSAGES,
   CreateAppointmentUseCase,
   ListAppointmentsUseCase,
-  UpdateAppointmentUseCase,
-} from '../appointment.use-cases';
+  UpdateAppointmentUseCase, GetDoctorBusySlotsUseCase } from '../appointment.use-cases';
 import { PatientVisit } from '../../../domain/entities/patient-visit.model';
 import { PatientVisitOrmEntity } from '../../../infrastructure/database/patient-visit.entity';
 import { AppointmentOrmEntity } from '../../../infrastructure/database/appointment.entity';
@@ -25,9 +25,12 @@ import {
   STAFF_TITLE,
   VISIT_PRIORITY,
 } from '../../../../../common/constants/workflow.constants';
-import { todayIsoDate } from '../../../../../common/database/sequence.helpers';
+import { localDateTime, todayIsoDate } from '../../../../../common/database/sequence.helpers';
+import { ServiceOrmEntity } from '../../../../medical/infrastructure/database/service.entity';
+import { OrderItemOrmEntity } from '../../../../billing/infrastructure/database/order-item.entity';
 
-const TODAY = todayIsoDate();
+const TODAY = todayIsoDate(); // khóa STT theo ngày UTC (DATE(created_at))
+const CLINIC_TODAY = localDateTime('Asia/Ho_Chi_Minh').date; // ngày hẹn theo giờ phòng khám
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FUTURE = new Date(Date.now() + 7 * DAY_MS).toISOString().slice(0, 10);
 const PAST = new Date(Date.now() - 2 * DAY_MS).toISOString().slice(0, 10);
@@ -56,6 +59,7 @@ const orderItem = (overrides: Record<string, unknown> = {}) => ({
 function makeCheckInManager(options: {
   appointment?: Record<string, unknown> | null;
   existingVisitForAppointment?: unknown;
+  service?: Record<string, unknown> | null;
   maxQueueNumber?: number;
   maxQueueCode?: number;
 }) {
@@ -76,6 +80,7 @@ function makeCheckInManager(options: {
     findOne: jest.fn(async (entity: unknown) => {
       if (entity === AppointmentOrmEntity) return options.appointment ?? null;
       if (entity === PatientVisitOrmEntity) return options.existingVisitForAppointment ?? null;
+      if (entity === ServiceOrmEntity) return options.service ?? null;
       return null;
     }),
     createQueryBuilder: jest.fn(() => {
@@ -139,7 +144,7 @@ describe('Reception workflow hardening', () => {
     it('marks a valid appointment of today as CHECKED_IN', async () => {
       const appointment = {
         id: 'appt-1', patientId: 'patient-1', branchId: 'branch-1',
-        status: APPOINTMENT_STATUS.BOOKED, appointmentDate: TODAY,
+        status: APPOINTMENT_STATUS.BOOKED, appointmentDate: CLINIC_TODAY,
       };
       const { dataSource, manager } = makeCheckInManager({ appointment });
 
@@ -162,7 +167,7 @@ describe('Reception workflow hardening', () => {
       const appointment =
         patch === null
           ? null
-          : { id: 'appt-1', patientId: 'patient-1', branchId: 'branch-1', status: APPOINTMENT_STATUS.CONFIRMED, appointmentDate: TODAY, ...patch };
+          : { id: 'appt-1', patientId: 'patient-1', branchId: 'branch-1', status: APPOINTMENT_STATUS.CONFIRMED, appointmentDate: CLINIC_TODAY, ...patch };
       const { dataSource, saved } = makeCheckInManager({ appointment });
 
       await expect(
@@ -171,8 +176,60 @@ describe('Reception workflow hardening', () => {
       expect(saved).toHaveLength(0);
     });
 
+    it('adds the booked exam service at its listed price and keeps the booked doctor', async () => {
+      const appointment = {
+        id: 'appt-1', patientId: 'patient-1', branchId: 'branch-1', status: APPOINTMENT_STATUS.BOOKED,
+        appointmentDate: CLINIC_TODAY, doctorId: 'doctor-7', serviceId: 'service-exam',
+      };
+      const service = {
+        id: 'service-exam',
+        prices: [
+          { priceType: 'LISTED', amount: '120000.00', effectiveDate: '2026-01-01' },
+          { priceType: 'LISTED', amount: '150000.00', effectiveDate: '2026-06-01' },
+          { priceType: 'VIP', amount: '500000.00', effectiveDate: '2026-06-01' },
+        ],
+      };
+      const { dataSource, saved } = makeCheckInManager({ appointment, service });
+
+      const result = await makeCheckIn(dataSource).execute({ ...baseCheckIn, appointmentId: 'appt-1' } as any);
+
+      expect(result.currentDoctorId).toBe('doctor-7');
+      expect(result.status).toBe(PATIENT_VISIT_STATUS.ADMITTED);
+      const order = saved.find((row) => row.entity === OrderOrmEntity)?.data;
+      expect(order.totalAmount).toBe(150000);
+      const orderItem = saved.find((row) => row.entity === OrderItemOrmEntity)?.data;
+      expect(orderItem).toEqual(
+        expect.objectContaining({ orderId: 'order-1', serviceId: 'service-exam', quantity: 1, price: 150000, isPaid: false, status: ORDER_ITEM_STATUS.PENDING }),
+      );
+    });
+
+    it('lets a walk-in pick an exam service and an explicit doctor overrides nothing booked', async () => {
+      const service = { id: 'service-walkin', prices: [{ priceType: 'LISTED', amount: 90000, effectiveDate: '2026-01-01' }] };
+      const { dataSource, saved } = makeCheckInManager({ service });
+
+      const result = await makeCheckIn(dataSource).execute({ ...baseCheckIn, serviceId: 'service-walkin' } as any);
+
+      expect(result.currentDoctorId).toBeNull();
+      expect(saved.find((row) => row.entity === OrderItemOrmEntity)?.data.price).toBe(90000);
+    });
+
+    it('rejects an unknown exam service without saving anything', async () => {
+      const { dataSource, saved } = makeCheckInManager({ service: null });
+      await expect(
+        makeCheckIn(dataSource).execute({ ...baseCheckIn, serviceId: 'service-x' } as any),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(saved.some((row) => row.entity === OrderOrmEntity || row.entity === OrderItemOrmEntity)).toBe(false);
+    });
+
+    it('creates an order without items when no service is booked or chosen', async () => {
+      const { dataSource, saved } = makeCheckInManager({});
+      await makeCheckIn(dataSource).execute(baseCheckIn as any);
+      expect(saved.some((row) => row.entity === OrderItemOrmEntity)).toBe(false);
+      expect(saved.find((row) => row.entity === OrderOrmEntity)?.data.totalAmount).toBe(0);
+    });
+
     it('rejects checking in the same appointment twice', async () => {
-      const appointment = { id: 'appt-1', patientId: 'patient-1', branchId: 'branch-1', status: APPOINTMENT_STATUS.BOOKED, appointmentDate: TODAY };
+      const appointment = { id: 'appt-1', patientId: 'patient-1', branchId: 'branch-1', status: APPOINTMENT_STATUS.BOOKED, appointmentDate: CLINIC_TODAY };
       const { dataSource } = makeCheckInManager({ appointment, existingVisitForAppointment: { id: 'visit-0' } });
 
       await expect(
@@ -300,6 +357,152 @@ describe('Reception workflow hardening', () => {
     });
   });
 
+  describe('CompletePatientUseCase (doctor finishes the exam)', () => {
+    const makeExamComplete = (items: any[], roomServiceIds: string[]) => {
+      const visitRepository = {
+        findById: jest.fn(async () =>
+          visitModel({ status: PATIENT_VISIT_STATUS.IN_CLINICAL_EXAM, currentRoomId: 'room-clinic', currentDoctorId: 'doctor-1' }),
+        ),
+        save: jest.fn(async (data: any) => visitModel(data)),
+      };
+      const orderRepository = {
+        findByVisitId: jest.fn(async () => ({ items })),
+        saveItem: jest.fn(async (item: any) => item),
+      };
+      const capabilityRepository = {
+        find: jest.fn(async () => roomServiceIds.map((serviceId) => ({ roomId: 'room-clinic', serviceId }))),
+      };
+      const useCase = new CompletePatientUseCase(
+        visitRepository as any,
+        orderRepository as any,
+        { findOne: jest.fn(async () => ({ id: 'room-coord' })) } as any,
+        capabilityRepository as any,
+      );
+      return { useCase, orderRepository };
+    };
+
+    it('closes the exam service of this clinic room with the current doctor and completes the visit', async () => {
+      const exam = orderItem({ id: 'exam', serviceId: 'svc-exam', isPaid: true, status: ORDER_ITEM_STATUS.PENDING, resultStatus: 'NONE' });
+      const { useCase, orderRepository } = makeExamComplete([exam], ['svc-exam']);
+
+      const result = await useCase.execute('visit-1');
+
+      expect(orderRepository.saveItem).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'exam',
+          status: ORDER_ITEM_STATUS.COMPLETED,
+          resultStatus: ORDER_ITEM_RESULT_STATUS.COMPLETED,
+          performedById: 'doctor-1',
+        }),
+      );
+      expect(result.status).toBe(PATIENT_VISIT_STATUS.COMPLETED);
+    });
+
+    it('leaves lab/imaging services of other rooms open and sends the patient to coordination', async () => {
+      const exam = orderItem({ id: 'exam', serviceId: 'svc-exam', isPaid: true, status: ORDER_ITEM_STATUS.PENDING });
+      const lab = orderItem({ id: 'lab', serviceId: 'svc-lab', isPaid: false, status: ORDER_ITEM_STATUS.PENDING });
+      const { useCase, orderRepository } = makeExamComplete([exam, lab], ['svc-exam']);
+
+      const result = await useCase.execute('visit-1');
+
+      expect(orderRepository.saveItem).toHaveBeenCalledTimes(1);
+      expect(orderRepository.saveItem).toHaveBeenCalledWith(expect.objectContaining({ id: 'exam' }));
+      expect(result.status).toBe(PATIENT_VISIT_STATUS.CLINICAL_EXAM_DONE);
+    });
+
+    it('does not rewrite services that are already finished or cancelled', async () => {
+      const done = orderItem({ id: 'done', serviceId: 'svc-exam', isPaid: true, status: ORDER_ITEM_STATUS.COMPLETED, resultStatus: ORDER_ITEM_RESULT_STATUS.COMPLETED });
+      const cancelled = orderItem({ id: 'cancelled', serviceId: 'svc-exam', status: ORDER_ITEM_STATUS.CANCELLED });
+      const { useCase, orderRepository } = makeExamComplete([done, cancelled], ['svc-exam']);
+      await useCase.execute('visit-1');
+      expect(orderRepository.saveItem).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('CompletePatientUseCase (exam done, fee paid afterwards)', () => {
+    const makeDone = (items: unknown[]) => {
+      const visitRepository = {
+        findById: jest.fn(async () => visitModel({ status: PATIENT_VISIT_STATUS.CLINICAL_EXAM_DONE })),
+        save: jest.fn(async (data: any) => visitModel(data)),
+      };
+      const useCase = new CompletePatientUseCase(
+        visitRepository as any,
+        { findByVisitId: jest.fn(async () => ({ items })) } as any,
+        { findOne: jest.fn() } as any,
+      );
+      return { useCase, visitRepository };
+    };
+
+    it('closes the visit when every service has its result and is paid', async () => {
+      const { useCase } = makeDone([
+        orderItem({ isPaid: true, status: ORDER_ITEM_STATUS.COMPLETED, resultStatus: ORDER_ITEM_RESULT_STATUS.COMPLETED }),
+      ]);
+      expect((await useCase.execute('visit-1')).status).toBe(PATIENT_VISIT_STATUS.COMPLETED);
+    });
+
+    it.each([
+      ['unpaid', { isPaid: false, status: ORDER_ITEM_STATUS.COMPLETED, resultStatus: ORDER_ITEM_RESULT_STATUS.COMPLETED }],
+      ['not performed', { isPaid: true, status: ORDER_ITEM_STATUS.PENDING }],
+    ])('refuses while a service is %s', async (_label, overrides) => {
+      const { useCase, visitRepository } = makeDone([orderItem(overrides)]);
+      await expect(useCase.execute('visit-1')).rejects.toBeInstanceOf(BadRequestException);
+      expect(visitRepository.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('GetVisitServicesUseCase (patient view of services/results)', () => {
+    const order = {
+      orderCode: 'ORD1', status: 'PENDING', totalAmount: '250000.00',
+      items: [
+        orderItem({ id: 'exam', serviceId: 'svc-exam', price: '150000.00', isPaid: true, status: ORDER_ITEM_STATUS.COMPLETED,
+          resultStatus: ORDER_ITEM_RESULT_STATUS.COMPLETED, resultNotes: 'Viem hong cap',
+          service: { code: 'KB', name: 'Kham noi', category: 'EXAMINATION' },
+          performedBy: { fullName: 'BS E2E', identityNumber: '037090123456', phone: '0988777666' } }),
+        orderItem({ id: 'lab', serviceId: 'svc-lab', price: '100000.00', resultStatus: ORDER_ITEM_RESULT_STATUS.PENDING,
+          resultNotes: 'draft not ready', service: { code: 'XN', name: 'Xet nghiem', category: 'LAB_TEST' } }),
+      ],
+    };
+    const makeUseCase = (found: unknown) =>
+      new GetVisitServicesUseCase(
+        { findById: jest.fn(async () => found) } as any,
+        { findByVisitId: jest.fn(async () => order) } as any,
+      );
+
+    it('returns services with names and only finished result notes, without staff personal data', async () => {
+      const result = await makeUseCase(visitModel({}) ).execute('visit-1');
+      expect(result).toEqual(expect.objectContaining({ orderCode: 'ORD1', totalAmount: 250000 }));
+      expect(result.items[0]).toEqual(expect.objectContaining({
+        serviceName: 'Kham noi', category: 'EXAMINATION', price: 150000, resultNotes: 'Viem hong cap', performedByName: 'BS E2E',
+      }));
+      expect(result.items[1].resultNotes).toBeNull();
+      expect(JSON.stringify(result)).not.toContain('037090123456');
+      expect(JSON.stringify(result)).not.toContain('0988777666');
+    });
+
+    it('404s for an unknown visit before anything is returned', async () => {
+      await expect(makeUseCase(null).getVisitPatientId('nope')).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('GetDoctorBusySlotsUseCase', () => {
+    it('lists taken slots of the day (ignoring cancelled and other branches) without patient data', async () => {
+      const repository = {
+        getDoctorAppointments: jest.fn(async () => [
+          { startTime: '10:00', endTime: '10:30', status: APPOINTMENT_STATUS.BOOKED, branchId: 'b-1', patientId: 'p-1' },
+          { startTime: '08:00', endTime: '08:30', status: APPOINTMENT_STATUS.CHECKED_IN, branchId: 'b-1', patientId: 'p-2' },
+          { startTime: '09:00', endTime: '09:30', status: APPOINTMENT_STATUS.CANCELLED, branchId: 'b-1', patientId: 'p-3' },
+          { startTime: '11:00', endTime: '11:30', status: APPOINTMENT_STATUS.BOOKED, branchId: 'b-2', patientId: 'p-4' },
+        ]),
+      };
+      const slots = await new GetDoctorBusySlotsUseCase(repository as any).execute({ doctorId: 'd-1', date: '2026-12-16', branchId: 'b-1' });
+      expect(repository.getDoctorAppointments).toHaveBeenCalledWith('d-1', '2026-12-16');
+      expect(slots).toEqual([
+        { startTime: '08:00', endTime: '08:30' },
+        { startTime: '10:00', endTime: '10:30' },
+      ]);
+    });
+  });
+
   describe('Appointments', () => {
     const existing = (overrides: Record<string, unknown> = {}) => ({
       id: 'appt-1', patientId: 'patient-1', doctorId: 'doctor-1', appointmentDate: FUTURE,
@@ -323,6 +526,31 @@ describe('Reception workflow hardening', () => {
       await expect(create(makeRepo()).execute(booking({ appointmentDate: PAST }) as any)).rejects.toThrow(
         APPOINTMENT_MESSAGES.PAST_DATE,
       );
+    });
+
+    it('rejects a start time that already passed today (clinic time)', async () => {
+      const now = new Date();
+      const earlier = new Date(now.getTime() - 60 * 60 * 1000);
+      const clinic = localDateTime('Asia/Ho_Chi_Minh', earlier);
+      if (clinic.date !== CLINIC_TODAY) return; // vừa qua nửa đêm: không có giờ "đã qua" trong hôm nay
+      const endHour = Math.min(Number(clinic.time.slice(0, 2)) + 1, 23);
+      const end = `${String(endHour).padStart(2, '0')}:59`;
+      await expect(
+        create(makeRepo()).execute(booking({ appointmentDate: CLINIC_TODAY, startTime: clinic.time, endTime: end, doctorId: undefined }) as any),
+      ).rejects.toThrow(APPOINTMENT_MESSAGES.PAST_TIME);
+    });
+
+    it('creates the guest patient with the gender given on the booking form', async () => {
+      const patientRepository = {
+        findAllByPhone: jest.fn(async () => []),
+        nextCode: jest.fn(async () => 'BN-2026-0009'),
+        save: jest.fn(async (data: any) => ({ id: 'guest-1', ...data })),
+      };
+      const useCase = new CreateAppointmentUseCase(makeRepo() as any, patientRepository as any);
+      await useCase.execute(
+        booking({ patientId: undefined, phone: '0911222333', patientFullName: 'Khach E2E', patientGender: 'FEMALE' }) as any,
+      );
+      expect(patientRepository.save).toHaveBeenCalledWith(expect.objectContaining({ gender: 'FEMALE' }));
     });
 
     it('rejects end time not after start time and malformed times', async () => {

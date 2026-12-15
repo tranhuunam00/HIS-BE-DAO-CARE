@@ -56,7 +56,7 @@ export class OrderRepository implements IOrderRepository {
     );
   }
 
-  async findAll(filters?: { status?: string; search?: string }): Promise<Order[]> {
+  async findAll(filters?: { status?: string; search?: string; branchIds?: string[] }): Promise<Order[]> {
     const queryBuilder = this.ormRepository
       .createQueryBuilder('order')
       .leftJoinAndSelect('order.visit', 'visit')
@@ -79,6 +79,13 @@ export class OrderRepository implements IOrderRepository {
       );
     } else if (filters?.status) {
       queryBuilder.andWhere('order.status = :status', { status: filters.status });
+    }
+
+    if (filters?.branchIds) {
+      if (filters.branchIds.length === 0) {
+        return [];
+      }
+      queryBuilder.andWhere('visit.branchId IN (:...branchIds)', { branchIds: filters.branchIds });
     }
 
     if (filters?.search) {

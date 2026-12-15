@@ -1,11 +1,12 @@
 import { Controller, Get, Post, Put, Param, Body, Query, UseGuards, Req, HttpCode } from '@nestjs/common';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { PUBLIC_THROTTLE } from '../../../../../common/constants/throttle.constants';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../../../auth/presentation/http/guards/permissions.guard';
 import { RequirePermissions } from '../../../../auth/presentation/http/decorators/require-permissions.decorator';
-import { ListAppointmentsUseCase, GetAppointmentUseCase, CreateAppointmentUseCase, UpdateAppointmentUseCase, CancelAppointmentUseCase } from '../../../application/use-cases/appointment.use-cases';
-import { CreateAppointmentDto, UpdateAppointmentDto, AppointmentResponseDto, CancelAppointmentDto } from '../../../application/dtos/appointment.dto';
+import { ListAppointmentsUseCase, GetAppointmentUseCase, CreateAppointmentUseCase, UpdateAppointmentUseCase, CancelAppointmentUseCase, GetDoctorBusySlotsUseCase } from '../../../application/use-cases/appointment.use-cases';
+import { CreateAppointmentDto, UpdateAppointmentDto, AppointmentResponseDto, CancelAppointmentDto, DoctorBusySlotsQueryDto, BusySlotDto } from '../../../application/dtos/appointment.dto';
 import { CreateAuditLogUseCase } from '../../../../auth/application/use-cases/create-audit-log.use-case';
 import { AUDIT_LOG_ACTION, AUDIT_LOG_MODULE } from '../../../../auth/domain/constants/auth.constants';
 import { OptionalJwtAuthGuard } from '../../../../auth/presentation/http/guards/optional-jwt-auth.guard';
@@ -24,7 +25,22 @@ export class AppointmentController {
     private readonly cancelAppointmentUseCase: CancelAppointmentUseCase,
     private readonly createAuditLogUseCase: CreateAuditLogUseCase,
     private readonly patientAccess: PatientAccessService,
+    private readonly getDoctorBusySlotsUseCase: GetDoctorBusySlotsUseCase,
   ) {}
+
+  @Get('busy-slots')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: PUBLIC_THROTTLE })
+  @ApiOperation({
+    summary: 'Khung giờ đã có người đặt của bác sĩ trong ngày (Public)',
+    description: 'Dùng để app bệnh nhân ẩn/khóa khung giờ đã kín. Chỉ trả giờ bắt đầu/kết thúc, không có thông tin bệnh nhân.',
+  })
+  @ApiResponse({ status: 200, type: [BusySlotDto] })
+  @ApiResponse({ status: 400, description: 'doctorId/date/branchId không hợp lệ' })
+  @ApiResponse({ status: 429, description: 'Gửi quá nhiều yêu cầu' })
+  async getBusySlots(@Query() query: DoctorBusySlotsQueryDto): Promise<BusySlotDto[]> {
+    return await this.getDoctorBusySlotsUseCase.execute(query);
+  }
 
   @Get()
   @UseGuards(JwtAuthGuard, PermissionsGuard)

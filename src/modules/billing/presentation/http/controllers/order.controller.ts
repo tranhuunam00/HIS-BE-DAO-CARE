@@ -16,6 +16,8 @@ import { AddOrderItemDto, UpdateOrderItemDto, RefundOrderDto, OrderResponseDto }
 import { CreateAuditLogUseCase } from '../../../../auth/application/use-cases/create-audit-log.use-case';
 import { OrderItemOrmEntity } from '../../../infrastructure/database/order-item.entity';
 import { AUDIT_LOG_ACTION, AUDIT_LOG_MODULE } from '../../../../auth/domain/constants/auth.constants';
+import { CurrentUser } from '../../../../auth/presentation/http/decorators/current-user.decorator';
+import { resolveBranchFilter, type BranchScopedUser } from '../../../../auth/application/services/branch-access';
 
 @ApiTags('Billing - Orders')
 @Controller('orders')
@@ -39,12 +41,21 @@ export class OrderController {
   @ApiOperation({ summary: 'Lấy danh sách đơn dịch vụ' })
   @ApiQuery({ name: 'status', required: false, description: 'Lọc theo trạng thái' })
   @ApiQuery({ name: 'search', required: false, description: 'Tìm theo mã đơn, mã lượt khám, tên, sđt bệnh nhân' })
+  @ApiQuery({
+    name: 'branchId',
+    required: false,
+    description: 'Lọc theo chi nhánh của lượt khám. Bỏ trống => các chi nhánh trong phạm vi tài khoản',
+  })
   @ApiResponse({ status: 200, type: [OrderResponseDto] })
+  @ApiResponse({ status: 403, description: 'Chi nhánh ngoài phạm vi tài khoản' })
   async getAll(
+    @CurrentUser() user: BranchScopedUser,
     @Query('status') status?: string,
     @Query('search') search?: string,
+    @Query('branchId') branchId?: string,
   ): Promise<OrderResponseDto[]> {
-    return await this.listOrdersUseCase.execute({ status, search });
+    const branchIds = await resolveBranchFilter(this.dataSource, user, branchId);
+    return await this.listOrdersUseCase.execute({ status, search, branchIds });
   }
 
   @Get('by-visit/:visitId')

@@ -2,6 +2,7 @@ import { Controller, Get, Post, Put, Patch, Param, Body, Query, UseGuards } from
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../../../auth/presentation/http/guards/permissions.guard';
+import { PERMISSIONS } from '../../../../../common/constants/permission.constants';
 import { RequirePermissions } from '../../../../auth/presentation/http/decorators/require-permissions.decorator';
 import { ListMedicationsUseCase } from '../../../application/use-cases/list-medications.use-case';
 import { GetMedicationUseCase } from '../../../application/use-cases/get-medication.use-case';
@@ -28,7 +29,7 @@ export class MedicationController {
   ) {}
 
   @Get()
-  @RequirePermissions('medication:read')
+  @RequirePermissions(PERMISSIONS.MEDICATION_READ)
   @ApiOperation({ summary: 'Tìm kiếm danh mục thuốc' })
   @ApiQuery({ name: 'search', required: false, description: 'Tìm theo tên, mã thuốc hoặc hoạt chất' })
   @ApiResponse({ status: 200, description: 'Danh sách thuốc' })
@@ -37,7 +38,7 @@ export class MedicationController {
   }
 
   @Get(':id')
-  @RequirePermissions('medication:read')
+  @RequirePermissions(PERMISSIONS.MEDICATION_READ)
   @ApiOperation({ summary: 'Xem chi tiết thuốc' })
   @ApiResponse({ status: 200, description: 'Chi tiết thuốc' })
   @ApiResponse({ status: 404, description: 'Không tìm thấy thuốc' })

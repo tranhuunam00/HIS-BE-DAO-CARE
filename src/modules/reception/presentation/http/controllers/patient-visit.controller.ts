@@ -17,8 +17,9 @@ import {
   ConfirmResultsWaitUseCase,
   AcceptPatientUseCase,
   CompletePatientUseCase,
+  GetVisitServicesUseCase,
 } from '../../../application/use-cases/patient-visit.use-cases';
-import { CheckInDto, UpdateVitalSignsDto, TransferRoomDto, PatientVisitResponseDto } from '../../../application/dtos/patient-visit.dto';
+import { CheckInDto, UpdateVitalSignsDto, TransferRoomDto, PatientVisitResponseDto, VisitServicesResponseDto } from '../../../application/dtos/patient-visit.dto';
 import { CreateAuditLogUseCase } from '../../../../auth/application/use-cases/create-audit-log.use-case';
 import { RoomOrmEntity } from '../../../../org/infrastructure/database/room.entity';
 import { StaffOrmEntity } from '../../../../org/infrastructure/database/staff.entity';
@@ -41,6 +42,7 @@ export class PatientVisitController {
     private readonly createAuditLogUseCase: CreateAuditLogUseCase,
     private readonly dataSource: DataSource,
     private readonly patientAccess: PatientAccessService,
+    private readonly getVisitServicesUseCase: GetVisitServicesUseCase,
   ) {}
 
   @Get()
@@ -81,6 +83,21 @@ export class PatientVisitController {
     const visit = await this.getPatientVisitUseCase.execute(id);
     await this.patientAccess.assertCanAccessPatient(user, visit.patientId);
     return visit;
+  }
+
+  @Get(':id/services')
+  @RequirePermissions(PERMISSIONS.VISIT_READ)
+  @ApiOperation({
+    summary: 'Dịch vụ & kết quả của lượt khám (bệnh nhân chỉ xem lượt khám của mình)',
+    description: 'Chỉ đọc. Ghi chú kết quả chỉ trả khi kết quả đã hoàn tất; người thực hiện chỉ có họ tên.',
+  })
+  @ApiResponse({ status: 200, type: VisitServicesResponseDto })
+  @ApiResponse({ status: 403, description: 'Lượt khám không thuộc bệnh nhân của tài khoản' })
+  @ApiResponse({ status: 404, description: 'Không tìm thấy lượt khám' })
+  async getServices(@CurrentUser() user: RequestUser, @Param('id') id: string): Promise<VisitServicesResponseDto> {
+    const patientId = await this.getVisitServicesUseCase.getVisitPatientId(id);
+    await this.patientAccess.assertCanAccessPatient(user, patientId);
+    return await this.getVisitServicesUseCase.execute(id);
   }
 
   @Post('check-in')

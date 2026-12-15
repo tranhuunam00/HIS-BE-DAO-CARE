@@ -24,6 +24,12 @@ export const PERMISSIONS = {
   EMR_WRITE: 'emr:write',
   /** Cập nhật tiền sử và dị ứng của bệnh nhân */
   ALLERGY_WRITE: 'allergy:write',
+  /** Tra cứu danh mục ICD-10 (chẩn đoán) */
+  ICD10_READ: 'icd10:read',
+  /** Tra cứu danh mục thuốc (kê đơn) */
+  MEDICATION_READ: 'medication:read',
+  /** Xem chi tiết dịch vụ kỹ thuật (chỉ định) */
+  SERVICE_READ: 'service:read',
 } as const;
 
 export type PermissionName = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -45,6 +51,9 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionName, string> = {
   [PERMISSIONS.EMR_READ]: 'Xem bệnh án điện tử, tiền sử, dị ứng',
   [PERMISSIONS.EMR_WRITE]: 'Ghi bệnh án, chẩn đoán, đơn thuốc',
   [PERMISSIONS.ALLERGY_WRITE]: 'Cập nhật tiền sử và dị ứng',
+  [PERMISSIONS.ICD10_READ]: 'Xem danh mục ICD-10',
+  [PERMISSIONS.MEDICATION_READ]: 'Xem danh mục thuốc',
+  [PERMISSIONS.SERVICE_READ]: 'Xem dịch vụ kỹ thuật',
 };
 
 /** Quyền nghiệp vụ theo vai trò (ADMIN có toàn quyền). Dùng chung cho seed và migration. */
@@ -60,6 +69,7 @@ export const ROLE_WORKFLOW_PERMISSIONS: Record<string, PermissionName[]> = {
     PERMISSIONS.ORDER_WRITE,
     PERMISSIONS.PAYMENT_READ,
     PERMISSIONS.PAYMENT_WRITE,
+    PERMISSIONS.SERVICE_READ,
   ],
   DOCTOR: [
     PERMISSIONS.PATIENT_READ,
@@ -72,6 +82,9 @@ export const ROLE_WORKFLOW_PERMISSIONS: Record<string, PermissionName[]> = {
     PERMISSIONS.EMR_READ,
     PERMISSIONS.EMR_WRITE,
     PERMISSIONS.ALLERGY_WRITE,
+    PERMISSIONS.ICD10_READ,
+    PERMISSIONS.MEDICATION_READ,
+    PERMISSIONS.SERVICE_READ,
   ],
   NURSE: [
     PERMISSIONS.PATIENT_READ,
@@ -83,6 +96,9 @@ export const ROLE_WORKFLOW_PERMISSIONS: Record<string, PermissionName[]> = {
     PERMISSIONS.ORDER_WRITE,
     PERMISSIONS.EMR_READ,
     PERMISSIONS.ALLERGY_WRITE,
+    PERMISSIONS.ICD10_READ,
+    PERMISSIONS.MEDICATION_READ,
+    PERMISSIONS.SERVICE_READ,
   ],
   TECHNICIAN: [
     PERMISSIONS.PATIENT_READ,

@@ -15,10 +15,11 @@ import { PatientVisitController } from './controllers/patient-visit.controller';
 
 import { IPatientRepositoryToken, ListPatientsUseCase, GetPatientUseCase, CreatePatientUseCase, UpdatePatientUseCase } from '../../application/use-cases/patient.use-cases';
 import { ResetPatientPasswordUseCase } from '../../application/use-cases/reset-patient-password.use-case';
-import { IAppointmentRepositoryToken, ListAppointmentsUseCase, GetAppointmentUseCase, CreateAppointmentUseCase, UpdateAppointmentUseCase, CancelAppointmentUseCase } from '../../application/use-cases/appointment.use-cases';
-import { IPatientVisitRepositoryToken, ListPatientVisitsUseCase, GetPatientVisitUseCase, CheckInUseCase, UpdateVitalSignsUseCase, TransferRoomUseCase, ConfirmResultsWaitUseCase, AcceptPatientUseCase, CompletePatientUseCase } from '../../application/use-cases/patient-visit.use-cases';
+import { IAppointmentRepositoryToken, ListAppointmentsUseCase, GetAppointmentUseCase, CreateAppointmentUseCase, UpdateAppointmentUseCase, CancelAppointmentUseCase, GetDoctorBusySlotsUseCase } from '../../application/use-cases/appointment.use-cases';
+import { IPatientVisitRepositoryToken, ListPatientVisitsUseCase, GetPatientVisitUseCase, CheckInUseCase, UpdateVitalSignsUseCase, TransferRoomUseCase, ConfirmResultsWaitUseCase, AcceptPatientUseCase, CompletePatientUseCase, GetVisitServicesUseCase } from '../../application/use-cases/patient-visit.use-cases';
 
 import { RoomOrmEntity } from '../../../org/infrastructure/database/room.entity';
+import { RoomServiceCapabilityOrmEntity } from '../../../org/infrastructure/database/room-service-capability.entity';
 import { BillingModule } from '../../../billing/presentation/http/billing.module';
 import { PatientAccessService } from '../../infrastructure/services/patient-access.service';
 
@@ -31,6 +32,7 @@ import { PatientAccessService } from '../../infrastructure/services/patient-acce
       StaffAttendanceOrmEntity,
       StaffAssignmentOrmEntity,
       RoomOrmEntity,
+      RoomServiceCapabilityOrmEntity,
     ]),
     BillingModule,
   ],
@@ -60,6 +62,7 @@ import { PatientAccessService } from '../../infrastructure/services/patient-acce
     ResetPatientPasswordUseCase,
     // Appointment Use Cases
     ListAppointmentsUseCase,
+    GetDoctorBusySlotsUseCase,
     GetAppointmentUseCase,
     CreateAppointmentUseCase,
     UpdateAppointmentUseCase,
@@ -73,6 +76,7 @@ import { PatientAccessService } from '../../infrastructure/services/patient-acce
     ConfirmResultsWaitUseCase,
     AcceptPatientUseCase,
     CompletePatientUseCase,
+    GetVisitServicesUseCase,
     PatientAccessService,
   ],
   exports: [

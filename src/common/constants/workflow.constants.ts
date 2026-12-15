@@ -74,6 +74,9 @@ export const SCHEDULE_OVERRIDE_TYPE = {
   WORK: 'WORK',
 } as const;
 
+/** Múi giờ phòng khám: dùng cho ngày/giờ hẹn mà người dùng nhìn thấy. */
+export const CLINIC_TIMEZONE = 'Asia/Ho_Chi_Minh';
+
 export const STAFF_TITLE = {
   DOCTOR: 'DOCTOR',
   NURSE: 'NURSE',

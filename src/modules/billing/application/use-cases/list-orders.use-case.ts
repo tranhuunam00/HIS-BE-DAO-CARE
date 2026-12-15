@@ -11,7 +11,7 @@ export class ListOrdersUseCase {
     private readonly orderRepository: IOrderRepository,
   ) {}
 
-  async execute(filters?: { status?: string; search?: string }): Promise<OrderResponseDto[]> {
+  async execute(filters?: { status?: string; search?: string; branchIds?: string[] }): Promise<OrderResponseDto[]> {
     const orders = await this.orderRepository.findAll(filters);
     return orders.map(order => ({
       id: order.id,

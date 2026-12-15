@@ -18,3 +18,9 @@ export function buildSensitiveThrottle(ttlSeconds?: string, max?: string): { ttl
     limit: toPositiveNumber(max, SENSITIVE_RATE_LIMIT_DEFAULT.MAX),
   };
 }
+
+/** Giới hạn tần suất cho API công khai (dùng với @Throttle({ default: ... })). */
+export const PUBLIC_THROTTLE = {
+  ttl: PUBLIC_RATE_LIMIT_DEFAULT.TTL_SECONDS * MS_PER_SECOND,
+  limit: PUBLIC_RATE_LIMIT_DEFAULT.MAX,
+} as const;

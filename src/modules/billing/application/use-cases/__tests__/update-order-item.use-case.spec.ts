@@ -101,7 +101,7 @@ describe('UpdateOrderItemUseCase', () => {
     );
   });
 
-  it('should NOT update visit status to ALL_SERVICES_DONE if resultStatus is updated to PENDING (Boundary Case)', async () => {
+  it('moves the visit to WAITING_RESULTS (not ALL_SERVICES_DONE) when every service is performed but a result is still pending', async () => {
     const completedPendingResultItem = {
       id: 'item-1',
       orderId: 'order-1',
@@ -124,8 +124,21 @@ describe('UpdateOrderItemUseCase', () => {
       resultStatus: 'PENDING',
     });
 
+    expect(mockVisit.status).toBe(PATIENT_VISIT_STATUS.WAITING_RESULTS);
+  });
+
+  it('does not touch the visit while the patient is in the doctor room', async () => {
+    const doneItem = { id: 'item-1', orderId: 'order-1', status: ORDER_ITEM_STATUS.COMPLETED, resultStatus: 'COMPLETED', isPaid: true };
+    mockOrderRepository.findById
+      .mockResolvedValueOnce(mockOrder)
+      .mockResolvedValueOnce({ ...mockOrder, items: [doneItem] });
+    mockVisit.status = PATIENT_VISIT_STATUS.IN_CLINICAL_EXAM;
+    mockVisitRepository.save.mockClear();
+
+    await updateOrderItemUseCase.execute('order-1', 'item-1', { status: ORDER_ITEM_STATUS.COMPLETED, resultStatus: 'COMPLETED' });
+
     expect(mockVisitRepository.save).not.toHaveBeenCalled();
-    expect(mockVisit.status).not.toBe(PATIENT_VISIT_STATUS.ALL_SERVICES_DONE);
+    expect(mockVisit.status).toBe(PATIENT_VISIT_STATUS.IN_CLINICAL_EXAM);
   });
 
   it('should successfully update visit status to ALL_SERVICES_DONE when resultStatus transitions from PENDING to COMPLETED', async () => {

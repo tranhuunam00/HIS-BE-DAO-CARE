@@ -7,10 +7,15 @@ import type { IAppointmentRepository } from '../../domain/repositories/appointme
 import { StaffAttendanceOrmEntity } from '../../../engine/infrastructure/database/staff-attendance.entity';
 import { StaffAssignmentOrmEntity } from '../../../org/infrastructure/database/staff-assignment.entity';
 import { RoomOrmEntity } from '../../../org/infrastructure/database/room.entity';
+import { RoomServiceCapabilityOrmEntity } from '../../../org/infrastructure/database/room-service-capability.entity';
+import { OrderItem } from '../../../billing/domain/entities/order-item.model';
 import { PatientVisitOrmEntity } from '../../infrastructure/database/patient-visit.entity';
 import { AppointmentOrmEntity } from '../../infrastructure/database/appointment.entity';
 import { OrderOrmEntity } from '../../../billing/infrastructure/database/order.entity';
-import { CheckInDto, UpdateVitalSignsDto, TransferRoomDto, PatientVisitResponseDto } from '../dtos/patient-visit.dto';
+import { OrderItemOrmEntity } from '../../../billing/infrastructure/database/order-item.entity';
+import { ServiceOrmEntity } from '../../../medical/infrastructure/database/service.entity';
+import { resolveActivePrice } from '../../../billing/domain/services/service-pricing';
+import { CheckInDto, UpdateVitalSignsDto, TransferRoomDto, PatientVisitResponseDto, VisitServicesResponseDto } from '../dtos/patient-visit.dto';
 import type { IOrderRepository } from '../../../billing/domain/repositories/order.repository.interface';
 import { IOrderRepositoryToken } from '../../../billing/application/use-cases/list-orders.use-case';
 import {
@@ -27,9 +32,12 @@ import {
   ORDER_STATUS,
   QUEUE_CODE_PREFIX,
   VISIT_TERMINAL_STATUSES,
+  CLINIC_TIMEZONE,
+  ORDER_ITEM_RESULT_STATUS,
 } from '../../../../common/constants/workflow.constants';
 import {
   acquireTransactionLock,
+  localDateTime,
   nextSequenceCode,
   todayIsoDate,
   toShortDate,
@@ -37,6 +45,8 @@ import {
 import {
   hasUnfinishedItems,
   hasUnpaidActiveItems,
+  isItemFinished,
+  canCloseAfterExam,
   resolveDefaultTransferStatus,
   validateTransfer,
 } from '../../../../common/domain/visit-status.policy';
@@ -52,7 +62,11 @@ export const CHECK_IN_MESSAGES = {
   APPOINTMENT_NOT_ACTIVE: 'Lịch hẹn đã được tiếp nhận hoặc đã hủy',
   APPOINTMENT_NOT_TODAY: 'Chỉ check-in được lịch hẹn của ngày hôm nay',
   APPOINTMENT_ALREADY_CHECKED_IN: 'Lịch hẹn này đã được check-in',
+  SERVICE_NOT_FOUND: 'Không tìm thấy dịch vụ khám',
 } as const;
+
+/** Số lượng mặc định của dịch vụ khám ban đầu. */
+const INITIAL_SERVICE_QUANTITY = 1;
 
 const queueCodePrefixFor = (priorityLevel: string): string =>
   priorityLevel === VISIT_PRIORITY.EMERGENCY
@@ -279,10 +293,13 @@ export class CheckInUseCase {
       // Tuần tự hóa check-in theo chi nhánh/ngày => số thứ tự & mã không bị trùng
       await acquireTransactionLock(manager, `checkin:${dto.branchId}:${today}`);
 
-      // 1. Lịch hẹn (nếu có) phải đúng bệnh nhân, chi nhánh, ngày và còn hiệu lực
-      if (dto.appointmentId) {
-        await this.checkInAppointment(manager, dto, today);
-      }
+      // 1. Lịch hẹn (nếu có) phải đúng bệnh nhân, chi nhánh, ngày (giờ phòng khám) và còn hiệu lực
+      const appointment = dto.appointmentId
+        ? await this.checkInAppointment(manager, dto, localDateTime(CLINIC_TIMEZONE).date)
+        : null;
+      // Bác sĩ dự kiến: theo yêu cầu, hoặc bác sĩ đã đặt trong lịch hẹn
+      const intendedDoctorId = dto.currentDoctorId || appointment?.doctorId || null;
+      const initialServiceId = dto.serviceId || appointment?.serviceId || null;
 
       // 2. Số thứ tự & mã hàng đợi trong ngày của chi nhánh
       const priorityLevel = dto.priorityLevel || VISIT_PRIORITY.REGULAR;
@@ -304,7 +321,7 @@ export class CheckInUseCase {
           branchId: dto.branchId,
           appointmentId: dto.appointmentId || null,
           currentRoomId: dto.currentRoomId || null,
-          currentDoctorId: dto.currentDoctorId || null,
+          currentDoctorId: intendedDoctorId,
           currentNurseId: null,
           queueNumber,
           priorityLevel,
@@ -326,15 +343,30 @@ export class CheckInUseCase {
         'orderCode',
         `${CODE_PREFIX.ORDER}${toShortDate(today)}-`,
       );
-      await manager.save(
+      const initialPrice = initialServiceId ? await this.resolveInitialServicePrice(manager, initialServiceId) : 0;
+      const savedOrder = await manager.save(
         manager.create(OrderOrmEntity, {
           orderCode,
           visitId: savedVisit.id,
           patientId: dto.patientId,
           status: ORDER_STATUS.PENDING,
-          totalAmount: 0,
+          totalAmount: initialPrice * INITIAL_SERVICE_QUANTITY,
         }),
       );
+
+      // 5. Dịch vụ khám đã đặt (lịch hẹn) hoặc được chọn khi tiếp đón => thu ngân thu phí khám
+      if (initialServiceId) {
+        await manager.save(
+          manager.create(OrderItemOrmEntity, {
+            orderId: savedOrder.id,
+            serviceId: initialServiceId,
+            quantity: INITIAL_SERVICE_QUANTITY,
+            price: initialPrice,
+            status: ORDER_ITEM_STATUS.PENDING,
+            isPaid: false,
+          }),
+        );
+      }
 
       return savedVisit;
     });
@@ -342,7 +374,19 @@ export class CheckInUseCase {
     return mapVisitToDto(visit as unknown as PatientVisit);
   }
 
-  private async checkInAppointment(manager: EntityManager, dto: CheckInDto, today: string): Promise<void> {
+  private async resolveInitialServicePrice(manager: EntityManager, serviceId: string): Promise<number> {
+    const service = await manager.findOne(ServiceOrmEntity, { where: { id: serviceId }, relations: { prices: true } });
+    if (!service) {
+      throw new NotFoundException(CHECK_IN_MESSAGES.SERVICE_NOT_FOUND);
+    }
+    return resolveActivePrice(service.prices ?? [], new Date());
+  }
+
+  private async checkInAppointment(
+    manager: EntityManager,
+    dto: CheckInDto,
+    today: string,
+  ): Promise<AppointmentOrmEntity> {
     const appointment = await manager.findOne(AppointmentOrmEntity, {
       where: { id: dto.appointmentId },
       lock: { mode: 'pessimistic_write' },
@@ -373,6 +417,7 @@ export class CheckInUseCase {
     }
     appointment.status = APPOINTMENT_STATUS.CHECKED_IN;
     await manager.save(appointment);
+    return appointment;
   }
 
   private async nextQueueNumber(manager: EntityManager, branchId: string, date: string): Promise<number> {
@@ -769,7 +814,37 @@ export class CompletePatientUseCase {
     private readonly orderRepository: IOrderRepository,
     @InjectRepository(RoomOrmEntity)
     private readonly roomRepository: Repository<RoomOrmEntity>,
+    @InjectRepository(RoomServiceCapabilityOrmEntity)
+    private readonly roomCapabilityRepository?: Repository<RoomServiceCapabilityOrmEntity>,
   ) {}
+
+  /**
+   * Bác sĩ hoàn thành khám => đóng các dịch vụ do chính phòng khám này thực hiện (vd phí khám):
+   * COMPLETED + có kết quả, người thực hiện = bác sĩ hiện tại. Dịch vụ CLS của phòng khác giữ nguyên.
+   */
+  private async completeRoomServices(visit: PatientVisit, items: OrderItem[]): Promise<OrderItem[]> {
+    if (!visit.currentRoomId || !this.roomCapabilityRepository || items.length === 0) return items;
+    const capabilities = await this.roomCapabilityRepository.find({ where: { roomId: visit.currentRoomId } });
+    const roomServiceIds = new Set(capabilities.map((capability) => capability.serviceId));
+    if (roomServiceIds.size === 0) return items;
+
+    const updated: OrderItem[] = [];
+    for (const item of items) {
+      if (!roomServiceIds.has(item.serviceId) || isItemFinished(item)) {
+        updated.push(item);
+        continue;
+      }
+      updated.push(
+        await this.orderRepository.saveItem({
+          ...item,
+          status: ORDER_ITEM_STATUS.COMPLETED,
+          resultStatus: ORDER_ITEM_RESULT_STATUS.COMPLETED,
+          performedById: visit.currentDoctorId ?? item.performedById ?? null,
+        }),
+      );
+    }
+    return updated;
+  }
 
   async execute(id: string): Promise<PatientVisitResponseDto> {
     const visit = await this.repository.findById(id);
@@ -782,9 +857,10 @@ export class CompletePatientUseCase {
     let nextDoctorId = visit.currentDoctorId;
 
     const order = await this.orderRepository.findByVisitId(id);
-    const items = order?.items ?? [];
+    let items = order?.items ?? [];
 
     if (visit.status === PATIENT_VISIT_STATUS.IN_CLINICAL_EXAM) {
+      items = await this.completeRoomServices(visit, items);
       // Còn dịch vụ chưa xong/chưa có kết quả hoặc chưa thu tiền => chuyển điều phối
       if (hasUnfinishedItems(items) || hasUnpaidActiveItems(items)) {
         newStatus = PATIENT_VISIT_STATUS.CLINICAL_EXAM_DONE;
@@ -806,6 +882,14 @@ export class CompletePatientUseCase {
       } else {
         newStatus = PATIENT_VISIT_STATUS.COMPLETED;
       }
+    } else if (visit.status === PATIENT_VISIT_STATUS.CLINICAL_EXAM_DONE) {
+      // Khám xong trước khi thu tiền: đóng khi mọi dịch vụ đã có kết quả và đã thu
+      if (!canCloseAfterExam(visit.status, items)) {
+        throw new BadRequestException(
+          'Còn dịch vụ chưa thực hiện xong, chưa có kết quả hoặc chưa thanh toán, chưa thể kết thúc lượt khám.',
+        );
+      }
+      newStatus = PATIENT_VISIT_STATUS.COMPLETED;
     } else if (visit.status === PATIENT_VISIT_STATUS.IN_CONCLUSION) {
       if (hasUnfinishedItems(items)) {
         throw new BadRequestException('Còn dịch vụ chưa thực hiện xong hoặc chưa có kết quả, chưa thể kết thúc lượt khám.');
@@ -859,3 +943,54 @@ export class CompletePatientUseCase {
   }
 }
 
+
+
+/**
+ * Dịch vụ & kết quả của một lượt khám (chỉ đọc, không tạo đơn).
+ * Controller kiểm tra bệnh nhân chỉ xem được lượt khám của mình.
+ */
+@Injectable()
+export class GetVisitServicesUseCase {
+  constructor(
+    @Inject(IPatientVisitRepositoryToken)
+    private readonly visitRepository: IPatientVisitRepository,
+    @Inject(IOrderRepositoryToken)
+    private readonly orderRepository: IOrderRepository,
+  ) {}
+
+  async getVisitPatientId(visitId: string): Promise<string> {
+    const visit = await this.visitRepository.findById(visitId);
+    if (!visit) {
+      throw new NotFoundException('Không tìm thấy lượt khám bệnh nhân');
+    }
+    return visit.patientId;
+  }
+
+  async execute(visitId: string): Promise<VisitServicesResponseDto> {
+    const order = await this.orderRepository.findByVisitId(visitId);
+    const items = (order?.items ?? []).map((item) => {
+      const resultReady = item.resultStatus === ORDER_ITEM_RESULT_STATUS.COMPLETED;
+      return {
+        id: item.id,
+        serviceId: item.serviceId,
+        serviceCode: item.service?.code ?? null,
+        serviceName: item.service?.name ?? null,
+        category: item.service?.category ?? null,
+        quantity: Number(item.quantity),
+        price: Number(item.price),
+        status: item.status,
+        isPaid: item.isPaid ?? false,
+        resultStatus: item.resultStatus ?? ORDER_ITEM_RESULT_STATUS.NONE,
+        resultNotes: resultReady ? (item.resultNotes ?? null) : null,
+        performedByName: item.performedBy?.fullName ?? null,
+      };
+    });
+    return {
+      visitId,
+      orderCode: order?.orderCode ?? null,
+      orderStatus: order?.status ?? null,
+      totalAmount: Number(order?.totalAmount ?? 0),
+      items,
+    };
+  }
+}

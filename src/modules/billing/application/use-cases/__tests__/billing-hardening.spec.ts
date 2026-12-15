@@ -21,13 +21,17 @@ const item = (overrides: Record<string, unknown> = {}) => ({
   status: ORDER_ITEM_STATUS.PENDING, isPaid: false, resultStatus: 'NONE', ...overrides,
 });
 
-function makePaymentHarness(items: any[], order: any = { id: 'order-1', status: ORDER_STATUS.PENDING }) {
+function makePaymentHarness(
+  items: any[],
+  order: any = { id: 'order-1', visitId: 'visit-1', status: ORDER_STATUS.PENDING },
+  visit: any = null,
+) {
   const manager = {
     query: jest.fn(async (sql: string) => (sql.includes('MAX(') ? [{ max: 2 }] : [])),
     getRepository: jest.fn(() => ({
       metadata: { tablePath: 'his.payments', findColumnWithPropertyName: () => ({ databaseName: 'payment_code' }) },
     })),
-    findOne: jest.fn(async () => order),
+    findOne: jest.fn(async (entity: unknown) => (entity === PatientVisitOrmEntity ? visit : order)),
     find: jest.fn(async () => items),
     create: jest.fn((_entity: unknown, data: any) => data),
     save: jest.fn(async (data: any) => ({ id: 'payment-1', ...data })),
@@ -64,6 +68,26 @@ describe('Billing hardening', () => {
       const itemUpdate = manager.update.mock.calls.find((call: any[]) => call[0] === OrderItemOrmEntity);
       expect(itemUpdate?.[1]).toEqual(expect.objectContaining({ orderId: 'order-1', isPaid: false }));
       expect(itemUpdate?.[1].status).toBeDefined(); // loại dịch vụ đã hủy
+    });
+
+    it('closes a visit that was only waiting for the exam fee once everything is paid', async () => {
+      const { useCase, manager } = makePaymentHarness(
+        [item({ status: ORDER_ITEM_STATUS.COMPLETED, resultStatus: 'COMPLETED' }), item({ id: 'x', status: ORDER_ITEM_STATUS.CANCELLED })],
+        undefined,
+        { id: 'visit-1', status: PATIENT_VISIT_STATUS.CLINICAL_EXAM_DONE },
+      );
+      await useCase.execute({ orderId: 'order-1', amount: 100000, paymentMethod: PAYMENT_METHOD.CASH } as any);
+      expect(manager.update).toHaveBeenCalledWith(PatientVisitOrmEntity, { id: 'visit-1' }, { status: PATIENT_VISIT_STATUS.COMPLETED });
+    });
+
+    it.each([
+      ['a lab test is still to be done', PATIENT_VISIT_STATUS.CLINICAL_EXAM_DONE, { status: ORDER_ITEM_STATUS.PENDING }],
+      ['a result is still pending', PATIENT_VISIT_STATUS.CLINICAL_EXAM_DONE, { status: ORDER_ITEM_STATUS.COMPLETED, resultStatus: 'PENDING' }],
+      ['the patient has not seen the doctor yet', PATIENT_VISIT_STATUS.ADMITTED, { status: ORDER_ITEM_STATUS.COMPLETED, resultStatus: 'COMPLETED' }],
+    ])('does not close the visit when %s', async (_label, status, overrides) => {
+      const { useCase, manager } = makePaymentHarness([item(overrides)], undefined, { id: 'visit-1', status });
+      await useCase.execute({ orderId: 'order-1', amount: 100000, paymentMethod: PAYMENT_METHOD.CASH } as any);
+      expect(manager.update.mock.calls.some((call: any[]) => call[0] === PatientVisitOrmEntity)).toBe(false);
     });
 
     it('rejects overpayment and underpayment', async () => {

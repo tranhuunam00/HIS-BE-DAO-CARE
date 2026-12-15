@@ -14,6 +14,14 @@ export class CheckInDto {
   @IsUUID()
   appointmentId?: string;
 
+  @ApiPropertyOptional({
+    description:
+      'Dịch vụ khám ban đầu. Bỏ trống thì lấy dịch vụ của lịch hẹn (nếu có). Dịch vụ được thêm vào đơn với giá niêm yết.',
+  })
+  @IsOptional()
+  @IsUUID()
+  serviceId?: string;
+
   @ApiProperty({ description: 'ID của bệnh nhân' })
   @IsNotEmpty()
   @IsUUID()
@@ -232,4 +240,29 @@ export class PatientVisitResponseDto {
 
   @ApiProperty()
   updatedAt: Date;
+}
+
+
+/** Dịch vụ của lượt khám dành cho bệnh nhân xem: không lộ thông tin nhân viên ngoài họ tên. */
+export class VisitServiceItemDto {
+  @ApiProperty() id: string;
+  @ApiProperty() serviceId: string;
+  @ApiProperty({ nullable: true }) serviceCode: string | null;
+  @ApiProperty({ nullable: true }) serviceName: string | null;
+  @ApiProperty({ nullable: true, description: 'EXAMINATION | LAB_TEST | IMAGING | ...' }) category: string | null;
+  @ApiProperty() quantity: number;
+  @ApiProperty() price: number;
+  @ApiProperty({ description: 'PENDING | IN_PROGRESS | COMPLETED | CANCELLED' }) status: string;
+  @ApiProperty() isPaid: boolean;
+  @ApiProperty({ description: 'NONE | PENDING | COMPLETED' }) resultStatus: string;
+  @ApiProperty({ nullable: true, description: 'Chỉ có khi kết quả đã hoàn tất' }) resultNotes: string | null;
+  @ApiProperty({ nullable: true, description: 'Họ tên người thực hiện' }) performedByName: string | null;
+}
+
+export class VisitServicesResponseDto {
+  @ApiProperty() visitId: string;
+  @ApiProperty({ nullable: true }) orderCode: string | null;
+  @ApiProperty({ nullable: true }) orderStatus: string | null;
+  @ApiProperty() totalAmount: number;
+  @ApiProperty({ type: [VisitServiceItemDto] }) items: VisitServiceItemDto[];
 }

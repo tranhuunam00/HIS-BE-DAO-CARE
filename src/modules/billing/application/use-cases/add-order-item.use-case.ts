@@ -13,6 +13,7 @@ import {
   VISIT_TERMINAL_STATUSES,
 } from '../../../../common/constants/workflow.constants';
 import { sumActiveItems } from '../../../../common/domain/visit-status.policy';
+import { resolveActivePrice } from '../../domain/services/service-pricing';
 
 export const IOrderRepositoryToken = 'IOrderRepository';
 
@@ -126,33 +127,6 @@ export class AddOrderItemUseCase {
   }
 
   private getActivePriceAtDate(prices: any[], targetDate: Date): number {
-    if (!prices || prices.length === 0) {
-      return 0;
-    }
-
-    const listedPrices = prices.filter(p => p.priceType === SERVICE_PRICE_TYPE.LISTED);
-    if (listedPrices.length === 0) {
-      return prices[0] ? Number(prices[0].amount) : 0;
-    }
-
-    const targetTime = new Date(targetDate).setHours(0, 0, 0, 0);
-
-    const eligiblePrices = listedPrices.filter(p => {
-      const effTime = new Date(p.effectiveDate).setHours(0, 0, 0, 0);
-      return effTime <= targetTime;
-    });
-
-    if (eligiblePrices.length === 0) {
-      const sortedByDateAsc = [...listedPrices].sort((a, b) => 
-        new Date(a.effectiveDate).getTime() - new Date(b.effectiveDate).getTime()
-      );
-      return Number(sortedByDateAsc[0].amount);
-    }
-
-    const sortedByDateDesc = eligiblePrices.sort((a, b) => 
-      new Date(b.effectiveDate).getTime() - new Date(a.effectiveDate).getTime()
-    );
-
-    return Number(sortedByDateDesc[0].amount);
+    return resolveActivePrice(prices, targetDate);
   }
 }

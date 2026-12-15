@@ -4,15 +4,17 @@ import type { IPaymentRepository } from '../../domain/repositories/payment.repos
 import { OrderOrmEntity } from '../../infrastructure/database/order.entity';
 import { OrderItemOrmEntity } from '../../infrastructure/database/order-item.entity';
 import { PaymentOrmEntity } from '../../infrastructure/database/payment.entity';
+import { PatientVisitOrmEntity } from '../../../reception/infrastructure/database/patient-visit.entity';
 import { CreatePaymentDto, PaymentResponseDto } from '../dtos/payment.dto';
 import {
   CODE_PREFIX,
   ORDER_ITEM_STATUS,
   ORDER_STATUS,
+  PATIENT_VISIT_STATUS,
   PAYMENT_STATUS,
 } from '../../../../common/constants/workflow.constants';
 import { nextSequenceCode, todayIsoDate, toShortDate } from '../../../../common/database/sequence.helpers';
-import { sumOutstanding } from '../../../../common/domain/visit-status.policy';
+import { canCloseAfterExam, sumOutstanding } from '../../../../common/domain/visit-status.policy';
 
 export const IPaymentRepositoryToken = 'IPaymentRepository';
 export const IOrderRepositoryToken = 'IOrderRepository';
@@ -82,6 +84,18 @@ export class CreatePaymentUseCase {
         { isPaid: true },
       );
       await manager.update(OrderOrmEntity, { id: dto.orderId }, { status: ORDER_STATUS.PAID });
+
+      // Đã khám xong, chỉ còn chờ thu tiền => thu xong thì kết thúc lượt khám
+      const paidItems = items.map((item) =>
+        item.status === ORDER_ITEM_STATUS.CANCELLED ? item : { ...item, isPaid: true },
+      );
+      const visit = await manager.findOne(PatientVisitOrmEntity, {
+        where: { id: order.visitId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (visit && canCloseAfterExam(visit.status, paidItems)) {
+        await manager.update(PatientVisitOrmEntity, { id: visit.id }, { status: PATIENT_VISIT_STATUS.COMPLETED });
+      }
 
       return payment.id;
     });

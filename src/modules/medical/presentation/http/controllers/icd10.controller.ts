@@ -2,6 +2,7 @@ import { Controller, Get, Post, Put, Param, Body, Query, UseGuards } from '@nest
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../../../auth/presentation/http/guards/permissions.guard';
+import { PERMISSIONS } from '../../../../../common/constants/permission.constants';
 import { RequirePermissions } from '../../../../auth/presentation/http/decorators/require-permissions.decorator';
 import { ListIcd10UseCase } from '../../../application/use-cases/list-icd10.use-case';
 import { GetIcd10UseCase } from '../../../application/use-cases/get-icd10.use-case';
@@ -27,7 +28,7 @@ export class Icd10Controller {
   ) {}
 
   @Get()
-  @RequirePermissions('icd10:read')
+  @RequirePermissions(PERMISSIONS.ICD10_READ)
   @ApiOperation({ summary: 'Tìm kiếm và phân trang danh mục ICD-10' })
   @ApiQuery({ name: 'search', required: false, description: 'Tìm theo mã hoặc tên bệnh' })
   @ApiQuery({ name: 'page', required: false, description: 'Trang hiện tại (mặc định 1)' })
@@ -46,7 +47,7 @@ export class Icd10Controller {
   }
 
   @Get(':id')
-  @RequirePermissions('icd10:read')
+  @RequirePermissions(PERMISSIONS.ICD10_READ)
   @ApiOperation({ summary: 'Xem chi tiết mã ICD-10' })
   @ApiResponse({ status: 200, description: 'Chi tiết mã ICD-10' })
   @ApiResponse({ status: 404, description: 'Không tìm thấy mã ICD-10' })

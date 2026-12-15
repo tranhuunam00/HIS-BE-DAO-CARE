@@ -1,5 +1,7 @@
 import type { EntityManager, EntityTarget, ObjectLiteral } from 'typeorm';
-import { CODE_SEQUENCE_PAD } from '../constants/workflow.constants';
+import { CLINIC_TIMEZONE, CODE_SEQUENCE_PAD } from '../constants/workflow.constants';
+
+export { CLINIC_TIMEZONE };
 
 /**
  * Khóa advisory theo khóa chuỗi, tự nhả khi transaction kết thúc.
@@ -47,7 +49,6 @@ export function toShortDate(isoDate: string): string {
   return isoDate.replace(/-/g, '').slice(2);
 }
 
-export const CLINIC_TIMEZONE = 'Asia/Ho_Chi_Minh';
 
 /** Ngày hiện tại yyyy-mm-dd theo múi giờ phòng khám (Asia/Ho_Chi_Minh, khớp với session PostgreSQL). */
 export function todayIsoDate(now: Date = new Date(), timeZone: string = CLINIC_TIMEZONE): string {
@@ -92,4 +93,19 @@ export async function retryOnUniqueViolation<T>(operation: () => Promise<T>, att
 /** So sánh khung giờ HH:mm (chuỗi cùng định dạng so sánh được theo thứ tự từ điển). */
 export function timeRangesOverlap(startA: string, endA: string, startB: string, endB: string): boolean {
   return startA < endB && startB < endA;
+}
+
+/** Ngày (yyyy-mm-dd) và giờ (HH:mm) hiện tại theo múi giờ cho trước, vd giờ phòng khám. */
+export function localDateTime(timeZone: string, now: Date = new Date()): { date: string; time: string } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return { date: `${get('year')}-${get('month')}-${get('day')}`, time: `${get('hour')}:${get('minute')}` };
 }

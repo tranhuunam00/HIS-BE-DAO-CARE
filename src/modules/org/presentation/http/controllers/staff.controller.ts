@@ -11,7 +11,10 @@ import { UpdateStaffUseCase } from '../../../application/use-cases/update-staff.
 import { ToggleStaffStatusUseCase } from '../../../application/use-cases/toggle-staff-status.use-case';
 import { UpdateCertificateUseCase } from '../../../application/use-cases/update-certificate.use-case';
 import { AssignStaffUseCase } from '../../../application/use-cases/assign-staff.use-case';
-import { CreateStaffDto, UpdateStaffDto, UpdatePracticingCertificateDto, AssignStaffDto, StaffResponseDto, PracticingCertificateResponseDto, StaffAssignmentResponseDto } from '../../../application/dtos/staff.dto';
+import { CreateStaffDto, UpdateStaffDto, UpdatePracticingCertificateDto, AssignStaffDto, StaffResponseDto, PracticingCertificateResponseDto, StaffAssignmentResponseDto, PublicStaffResponseDto, toPublicStaff } from '../../../application/dtos/staff.dto';
+import { OptionalJwtAuthGuard } from '../../../../auth/presentation/http/guards/optional-jwt-auth.guard';
+import { CurrentUser } from '../../../../auth/presentation/http/decorators/current-user.decorator';
+import { PATIENT_ROLE_NAME } from '../../../../auth/domain/constants/auth.constants';
 
 @ApiTags('Staff & HR Management')
 @Controller('staff')
@@ -27,21 +30,30 @@ export class StaffController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Tìm kiếm và lấy danh sách hồ sơ nhân sự (Public)' })
+  @UseGuards(OptionalJwtAuthGuard)
+  @ApiOperation({
+    summary: 'Tìm kiếm và lấy danh sách hồ sơ nhân sự (Public)',
+    description:
+      'Khách chưa đăng nhập và tài khoản bệnh nhân chỉ nhận bản công khai (PublicStaffResponseDto: ' +
+      'id, fullName, title, academicTitle, degree, avatarUrl, assignments). Nhân viên đăng nhập nhận đầy đủ.',
+  })
   @ApiQuery({ name: 'branchId', required: false, description: 'Lọc nhân viên theo ID chi nhánh' })
   @ApiQuery({ name: 'title', required: false, enum: STAFF_TITLE, description: 'Lọc theo chức danh' })
   @ApiQuery({ name: 'isActive', required: false, type: Boolean, description: 'Lọc trạng thái hoạt động' })
   @ApiQuery({ name: 'roomId', required: false, description: 'Lọc bác sĩ được phân công cho phòng khám cụ thể' })
   @ApiQuery({ name: 'specialtyId', required: false, description: 'Lọc bác sĩ theo chuyên khoa phân công' })
-  @ApiResponse({ status: 200, type: [StaffResponseDto], description: 'Trả về danh sách hồ sơ' })
+  @ApiResponse({ status: 200, type: [StaffResponseDto], description: 'Trả về danh sách hồ sơ (đầy đủ cho nhân viên)' })
   async getAll(
+    @CurrentUser() user: { roleName?: string } | undefined,
     @Query('branchId') branchId?: string,
     @Query('title') title?: string,
     @Query('isActive') isActive?: boolean,
     @Query('roomId') roomId?: string,
     @Query('specialtyId') specialtyId?: string,
-  ): Promise<StaffResponseDto[]> {
-    return await this.listStaffUseCase.execute({ branchId, title, isActive, roomId, specialtyId });
+  ): Promise<StaffResponseDto[] | PublicStaffResponseDto[]> {
+    const list = await this.listStaffUseCase.execute({ branchId, title, isActive, roomId, specialtyId });
+    const isStaffCaller = !!user && user.roleName !== PATIENT_ROLE_NAME;
+    return isStaffCaller ? list : list.map(toPublicStaff);
   }
 
   @Get(':id')

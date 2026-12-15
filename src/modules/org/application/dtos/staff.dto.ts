@@ -381,3 +381,49 @@ export class StaffResponseDto {
   @ApiProperty()
   updatedAt: Date;
 }
+
+
+/** Hồ sơ bác sĩ/nhân sự công khai (khách chưa đăng nhập, cổng bệnh nhân): không lộ CCCD, SĐT, ngày sinh, email, địa chỉ. */
+export class PublicStaffResponseDto {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty()
+  fullName: string;
+
+  @ApiProperty()
+  title: string;
+
+  @ApiProperty({ nullable: true })
+  academicTitle: string | null;
+
+  @ApiProperty({ nullable: true })
+  degree: string | null;
+
+  @ApiProperty({ nullable: true })
+  avatarUrl: string | null;
+
+  @ApiProperty({ type: [StaffAssignmentResponseDto] })
+  assignments: StaffAssignmentResponseDto[];
+}
+
+export function toPublicStaff(staff: StaffResponseDto): PublicStaffResponseDto {
+  return {
+    id: staff.id,
+    fullName: staff.fullName,
+    title: staff.title,
+    academicTitle: staff.academicTitle,
+    degree: staff.degree,
+    avatarUrl: staff.avatarUrl,
+    assignments: (staff.assignments ?? []).map((a) => ({
+      id: a.id,
+      staffId: a.staffId,
+      branchId: a.branchId,
+      specialtyId: a.specialtyId,
+      roomId: a.roomId,
+      isPrimary: a.isPrimary,
+      createdAt: a.createdAt,
+      updatedAt: a.updatedAt,
+    })),
+  };
+}

@@ -1,5 +1,6 @@
+import { PATIENT_GENDER, type PatientGender } from '../../../../common/constants/workflow.constants';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsString, IsUUID, IsDateString, IsIn, MaxLength } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, IsUUID, IsDateString, IsIn, MaxLength, Matches } from 'class-validator';
 import {
   APPOINTMENT_STATUS,
   type AppointmentStatus,
@@ -70,6 +71,14 @@ export class CreateAppointmentDto {
   @IsOptional()
   @IsString()
   patientDob?: string;
+
+  @ApiPropertyOptional({
+    description: 'Giới tính bệnh nhân (dành cho đặt lịch không login). Bỏ trống => OTHER',
+    enum: PATIENT_GENDER,
+  })
+  @IsOptional()
+  @IsIn(Object.values(PATIENT_GENDER))
+  patientGender?: PatientGender;
 }
 
 export class UpdateAppointmentDto {
@@ -213,4 +222,29 @@ export class AppointmentResponseDto {
 
   @ApiProperty()
   updatedAt: Date;
+}
+
+
+export class DoctorBusySlotsQueryDto {
+  @ApiProperty({ description: 'ID bác sĩ' })
+  @IsUUID()
+  doctorId: string;
+
+  @ApiProperty({ description: 'Ngày khám YYYY-MM-DD', example: '2026-12-16' })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'date phải có dạng YYYY-MM-DD' })
+  date: string;
+
+  @ApiPropertyOptional({ description: 'Chỉ tính lịch hẹn tại chi nhánh này' })
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
+}
+
+/** Khung giờ đã có người đặt — không kèm thông tin bệnh nhân. */
+export class BusySlotDto {
+  @ApiProperty({ example: '09:00' })
+  startTime: string;
+
+  @ApiProperty({ example: '09:30' })
+  endTime: string;
 }

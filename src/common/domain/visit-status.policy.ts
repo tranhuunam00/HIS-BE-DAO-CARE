@@ -39,6 +39,13 @@ export const sumOutstanding = (items: Array<WorkflowOrderItem & { price: number 
     .reduce((sum, item) => sum + Number(item.price) * item.quantity, 0);
 
 /** Trạng thái mặc định khi điều phối mà không chỉ định trạng thái đích. */
+/**
+ * Lượt khám đã khám xong (CLINICAL_EXAM_DONE) được kết thúc khi mọi dịch vụ đã có kết quả và đã thu tiền
+ * (vd khám không chỉ định CLS, bác sĩ bấm hoàn thành trước khi thu tiền khám).
+ */
+export const canCloseAfterExam = (status: string, items: WorkflowOrderItem[] = []): boolean =>
+  status === PATIENT_VISIT_STATUS.CLINICAL_EXAM_DONE && !hasUnfinishedItems(items) && !hasUnpaidActiveItems(items);
+
 export function resolveDefaultTransferStatus(currentStatus: string): string | null {
   switch (currentStatus) {
     case PATIENT_VISIT_STATUS.ADMITTED:

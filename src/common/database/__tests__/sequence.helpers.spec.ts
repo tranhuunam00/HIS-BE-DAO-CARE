@@ -7,6 +7,7 @@ import {
   timeRangesOverlap,
   todayIsoDate,
   toShortDate,
+  localDateTime,
 } from '../sequence.helpers';
 
 const makeManager = (max: number | string | null) => ({
@@ -72,5 +73,10 @@ describe('sequence.helpers', () => {
     expect(toShortDate('2026-12-15')).toBe('261215');
     // 22:30 UTC on Dec 14 is 05:30 AM Dec 15 in Asia/Ho_Chi_Minh (UTC+7)
     expect(todayIsoDate(new Date('2026-12-14T22:30:00.000Z'))).toBe('2026-12-15');
+  });
+
+  it('reads date and time in the clinic timezone (UTC+7), across midnight', () => {
+    expect(localDateTime('Asia/Ho_Chi_Minh', new Date('2026-12-15T19:40:00Z'))).toEqual({ date: '2026-12-16', time: '02:40' });
+    expect(localDateTime('Asia/Ho_Chi_Minh', new Date('2026-12-15T06:05:00Z'))).toEqual({ date: '2026-12-15', time: '13:05' });
   });
 });
