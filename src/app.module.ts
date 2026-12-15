@@ -13,6 +13,7 @@ import { EngineModule } from './modules/engine/presentation/http/engine.module';
 import { FormsModule } from './modules/forms/presentation/http/forms.module';
 import { ReceptionModule } from './modules/reception/presentation/http/reception.module';
 import { BillingModule } from './modules/billing/presentation/http/billing.module';
+import { ClinicalModule } from './modules/clinical/presentation/http/clinical.module';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { BillingModule } from './modules/billing/presentation/http/billing.modul
     FormsModule,
     ReceptionModule,
     BillingModule,
+    ClinicalModule,
   ],
   controllers: [AppController],
   providers: [AppService],

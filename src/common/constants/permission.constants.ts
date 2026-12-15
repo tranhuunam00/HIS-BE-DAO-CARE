@@ -18,6 +18,12 @@ export const PERMISSIONS = {
   PAYMENT_WRITE: 'payment:write',
   ORDER_REFUND: 'order:refund',
   AUDIT_READ: 'audit:read',
+  /** Xem bệnh án điện tử, tiền sử, dị ứng (bệnh nhân: chỉ hồ sơ mình, chỉ bản đã hoàn tất) */
+  EMR_READ: 'emr:read',
+  /** Ghi bệnh án SOAP, chẩn đoán, đơn thuốc và hoàn tất bệnh án */
+  EMR_WRITE: 'emr:write',
+  /** Cập nhật tiền sử và dị ứng của bệnh nhân */
+  ALLERGY_WRITE: 'allergy:write',
 } as const;
 
 export type PermissionName = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -36,6 +42,9 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionName, string> = {
   [PERMISSIONS.PAYMENT_WRITE]: 'Thu tiền',
   [PERMISSIONS.ORDER_REFUND]: 'Hoàn tiền dịch vụ',
   [PERMISSIONS.AUDIT_READ]: 'Xem nhật ký hệ thống',
+  [PERMISSIONS.EMR_READ]: 'Xem bệnh án điện tử, tiền sử, dị ứng',
+  [PERMISSIONS.EMR_WRITE]: 'Ghi bệnh án, chẩn đoán, đơn thuốc',
+  [PERMISSIONS.ALLERGY_WRITE]: 'Cập nhật tiền sử và dị ứng',
 };
 
 /** Quyền nghiệp vụ theo vai trò (ADMIN có toàn quyền). Dùng chung cho seed và migration. */
@@ -60,6 +69,9 @@ export const ROLE_WORKFLOW_PERMISSIONS: Record<string, PermissionName[]> = {
     PERMISSIONS.VISIT_EXAM,
     PERMISSIONS.ORDER_READ,
     PERMISSIONS.ORDER_WRITE,
+    PERMISSIONS.EMR_READ,
+    PERMISSIONS.EMR_WRITE,
+    PERMISSIONS.ALLERGY_WRITE,
   ],
   NURSE: [
     PERMISSIONS.PATIENT_READ,
@@ -69,6 +81,8 @@ export const ROLE_WORKFLOW_PERMISSIONS: Record<string, PermissionName[]> = {
     PERMISSIONS.VISIT_EXAM,
     PERMISSIONS.ORDER_READ,
     PERMISSIONS.ORDER_WRITE,
+    PERMISSIONS.EMR_READ,
+    PERMISSIONS.ALLERGY_WRITE,
   ],
   TECHNICIAN: [
     PERMISSIONS.PATIENT_READ,
@@ -77,6 +91,7 @@ export const ROLE_WORKFLOW_PERMISSIONS: Record<string, PermissionName[]> = {
     PERMISSIONS.VISIT_EXAM,
     PERMISSIONS.ORDER_READ,
     PERMISSIONS.ORDER_WRITE,
+    PERMISSIONS.EMR_READ,
   ],
   ACCOUNTANT: [
     PERMISSIONS.PATIENT_READ,
@@ -93,6 +108,7 @@ export const ROLE_WORKFLOW_PERMISSIONS: Record<string, PermissionName[]> = {
     PERMISSIONS.APPOINTMENT_READ,
     PERMISSIONS.APPOINTMENT_WRITE,
     PERMISSIONS.VISIT_READ,
+    PERMISSIONS.EMR_READ,
   ],
 };
 

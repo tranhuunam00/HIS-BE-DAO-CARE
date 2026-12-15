@@ -62,6 +62,11 @@ export function todayIsoDate(now: Date = new Date(), timeZone: string = CLINIC_T
 /** Mã lỗi PostgreSQL khi vi phạm ràng buộc unique. */
 export const PG_UNIQUE_VIOLATION = '23505';
 
+/** Giờ phút hiện tại HH:mm theo múi giờ phòng khám. */
+export function nowClinicTime(now: Date = new Date(), timeZone: string = CLINIC_TIMEZONE): string {
+  return new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+}
+
 export function isUniqueViolation(error: unknown): boolean {
   const err = error as { code?: string; driverError?: { code?: string } } | null;
   return err?.code === PG_UNIQUE_VIOLATION || err?.driverError?.code === PG_UNIQUE_VIOLATION;

@@ -65,7 +65,9 @@ export class PatientAccessService {
     const conditions: string[] = [];
     if (accountEmail) {
       conditions.push('LOWER(patient.email) = :accountEmail');
-      conditions.push('CONCAT(patient.phone, :domain) = :accountEmail');
+      // CONCAT nhận kiểu "any": phải ép kiểu tham số, nếu không PostgreSQL báo
+      // "could not determine data type of parameter" và mọi tài khoản bệnh nhân bị lỗi 500.
+      conditions.push('CONCAT(patient.phone, CAST(:domain AS text)) = :accountEmail');
     }
     if (username) {
       conditions.push('patient.phone = :username');

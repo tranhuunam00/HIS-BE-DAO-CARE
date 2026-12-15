@@ -1,5 +1,4 @@
 import {
-  ConflictException,
   Inject,
   Injectable,
   InternalServerErrorException,
@@ -31,6 +30,7 @@ import { PermissionOrmEntity } from '../../infrastructure/database/permission.en
 import { PatientOrmEntity } from '../../../reception/infrastructure/database/patient.entity';
 import { PatientResponseDto } from '../../../reception/application/dtos/patient.dto';
 import { GoogleLoginDto, GoogleLoginResponseDto } from '../dtos/google-login.dto';
+import { checkPhoneClaim } from '../services/patient-phone-claim.policy';
 
 interface GoogleTokenInfoResponse {
   aud?: string;
@@ -278,19 +278,24 @@ export class GoogleLoginUseCase {
       .getMany();
   }
 
+  /**
+   * Gắn hồ sơ có sẵn theo SĐT vào tài khoản Google. Chưa có OTP nên không xác minh được chủ số:
+   * chỉ gắn khi SĐT chưa có lượt khám nào; ngược lại tạo hồ sơ mới (cả nhà được dùng chung SĐT),
+   * lễ tân sẽ gộp sau khi đối chiếu giấy tờ. Trước đây ai có Google cũng nhận được bệnh án theo SĐT.
+   */
   private async linkExistingPatientByPhone(
     patientRepository: Repository<PatientOrmEntity>,
     phone: string,
     email: string,
     googleProfile: GoogleTokenInfoResponse
   ): Promise<PatientOrmEntity | null> {
-    const existingPatient = await patientRepository.findOneBy({ phone });
-    if (!existingPatient) {
+    const claim = await checkPhoneClaim(patientRepository.manager, phone);
+    if (claim.hasClinicalHistory) {
       return null;
     }
-
-    if (existingPatient.email && this.normalizeEmail(existingPatient.email) !== email) {
-      throw new ConflictException('Phone number belongs to another patient profile');
+    const existingPatient = claim.profiles.find((p) => !p.email);
+    if (!existingPatient) {
+      return null;
     }
 
     existingPatient.email = email;

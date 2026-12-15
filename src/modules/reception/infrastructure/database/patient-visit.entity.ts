@@ -87,6 +87,9 @@ export class PatientVisitOrmEntity {
   @Column({ type: 'decimal', precision: 5, scale: 2, nullable: true })
   height: number | null; // Chiều cao (cm)
 
+  @Column({ type: 'integer', nullable: true })
+  spo2: number | null; // SpO2 (%)
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

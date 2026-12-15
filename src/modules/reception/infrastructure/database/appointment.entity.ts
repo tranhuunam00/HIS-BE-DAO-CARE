@@ -72,6 +72,18 @@ export class AppointmentOrmEntity {
   @Column({ name: 'is_guest', type: 'boolean', default: false })
   isGuest: boolean;
 
+  @Column({ name: 'cancel_reason', type: 'text', nullable: true })
+  cancelReason: string | null;
+
+  @Column({ name: 'cancelled_at', type: 'timestamp', nullable: true })
+  cancelledAt: Date | null;
+
+  @Column({ name: 'cancelled_by', type: 'uuid', nullable: true })
+  cancelledBy: string | null;
+
+  @Column({ name: 'cancelled_by_patient', type: 'boolean', nullable: true })
+  cancelledByPatient: boolean | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

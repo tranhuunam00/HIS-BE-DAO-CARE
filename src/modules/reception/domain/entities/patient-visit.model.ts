@@ -26,5 +26,6 @@ export class PatientVisit {
     public readonly currentRoom?: any,
     public readonly currentDoctor?: any,
     public readonly currentNurse?: any,
+    public readonly spo2: number | null = null,
   ) {}
 }

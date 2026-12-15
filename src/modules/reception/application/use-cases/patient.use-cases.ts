@@ -20,6 +20,32 @@ export function normalizeCccd(cccd?: string | null): string | null {
   return value.length > 0 ? value : null;
 }
 
+/** Chuẩn hóa họ tên để so khớp: bỏ dấu, chữ thường, gộp khoảng trắng. */
+export function normalizePersonName(name?: string | null): string {
+  return (name ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export const DUPLICATE_FAMILY_PROFILE_MESSAGE =
+  'Số điện thoại này đã có hồ sơ cùng họ tên và ngày sinh. Vui lòng chọn hồ sơ có sẵn thay vì tạo mới.';
+
+/** Cùng SĐT được nhiều hồ sơ (người nhà), nhưng không trùng cả họ tên lẫn ngày sinh. */
+export function isSameFamilyMember(
+  existing: { fullName: string; dob: string | Date | null },
+  candidate: { fullName?: string | null; dob?: string | null },
+): boolean {
+  if (normalizePersonName(existing.fullName) !== normalizePersonName(candidate.fullName)) return false;
+  const a = existing.dob ? String(existing.dob instanceof Date ? existing.dob.toISOString() : existing.dob).slice(0, 10) : '';
+  const b = candidate.dob ? String(candidate.dob).slice(0, 10) : '';
+  return a === b;
+}
+
 /** Tiền tố mã bệnh nhân theo năm, vd "BN-2026-" */
 export function patientCodePrefix(now: Date = new Date()): string {
   return `${CODE_PREFIX.PATIENT}-${now.getFullYear()}-`;
@@ -92,7 +118,8 @@ export async function ensurePatientUser(
   if (user) {
     if (username) user.username = username;
     if (passwordHash) user.passwordHash = passwordHash;
-    user.email = email || `${phone}@hisdaocare.com`;
+    // Tài khoản có thể dùng chung cho cả gia đình: không ghi đè email đăng nhập đã có
+    if (!user.email) user.email = email || `${phone}@hisdaocare.com`;
     await userRepository.save(user);
   } else {
     const role = await roleRepository.findOneBy({ name: PATIENT_ROLE_NAME });
@@ -155,9 +182,9 @@ export class CreatePatientUseCase {
   ) {}
 
   async execute(dto: CreatePatientDto): Promise<PatientResponseDto> {
-    const existing = await this.repository.findByPhone(dto.phone);
-    if (existing) {
-      throw new ConflictException('Số điện thoại bệnh nhân đã tồn tại trong hệ thống');
+    const samePhone = await this.repository.findAllByPhone(dto.phone);
+    if (samePhone.some((p) => isSameFamilyMember(p, dto))) {
+      throw new ConflictException(DUPLICATE_FAMILY_PROFILE_MESSAGE);
     }
 
     const cccd = normalizeCccd(dto.cccd);
@@ -221,11 +248,11 @@ export class UpdatePatientUseCase {
       throw new NotFoundException('Không tìm thấy hồ sơ bệnh nhân');
     }
 
-    if (dto.phone && dto.phone !== patient.phone) {
-      const existing = await this.repository.findByPhone(dto.phone);
-      if (existing) {
-        throw new ConflictException('Số điện thoại này đã được sử dụng bởi bệnh nhân khác');
-      }
+    const nextPhone = dto.phone ?? patient.phone;
+    const nextIdentity = { fullName: dto.fullName ?? patient.fullName, dob: dto.dob !== undefined ? dto.dob : patient.dob };
+    const samePhone = await this.repository.findAllByPhone(nextPhone);
+    if (samePhone.some((p) => p.id !== patient.id && isSameFamilyMember(p, nextIdentity))) {
+      throw new ConflictException(DUPLICATE_FAMILY_PROFILE_MESSAGE);
     }
 
     if (dto.cccd !== undefined) {

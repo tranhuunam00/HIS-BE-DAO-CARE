@@ -1,4 +1,4 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
 
 @Entity({ name: 'patients' })
 export class PatientOrmEntity {
@@ -17,7 +17,9 @@ export class PatientOrmEntity {
   @Column()
   gender: string; // 'MALE' | 'FEMALE' | 'OTHER'
 
-  @Column({ unique: true })
+  // Cả gia đình có thể dùng chung 1 SĐT (mỗi người 1 hồ sơ) — không UNIQUE
+  @Index('IDX_patients_phone')
+  @Column()
   phone: string;
 
   @Column({ type: 'varchar', nullable: true })
@@ -40,6 +42,14 @@ export class PatientOrmEntity {
 
   @Column({ name: 'avatar_url', type: 'varchar', nullable: true })
   avatarUrl: string | null;
+
+  /** Tiền sử bệnh bản thân (quản lý qua module clinical) */
+  @Column({ name: 'medical_history', type: 'text', nullable: true, select: false })
+  medicalHistory: string | null;
+
+  /** Tiền sử gia đình (quản lý qua module clinical) */
+  @Column({ name: 'family_history', type: 'text', nullable: true, select: false })
+  familyHistory: string | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

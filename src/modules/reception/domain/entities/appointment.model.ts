@@ -21,5 +21,9 @@ export class Appointment {
     public readonly room?: any,
     public readonly service?: any,
     public readonly specialtyId?: string | null,
+    public readonly cancelReason?: string | null,
+    public readonly cancelledAt?: Date | null,
+    public readonly cancelledBy?: string | null,
+    public readonly cancelledByPatient?: boolean | null,
   ) {}
 }

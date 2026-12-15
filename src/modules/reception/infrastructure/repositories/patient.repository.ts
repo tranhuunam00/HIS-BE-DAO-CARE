@@ -60,6 +60,11 @@ export class PatientRepository implements IPatientRepository {
     return entity ? this.mapToDomain(entity) : null;
   }
 
+  async findAllByPhone(phone: string): Promise<Patient[]> {
+    const entities = await this.ormRepository.find({ where: { phone }, order: { createdAt: 'ASC' } });
+    return entities.map((entity) => this.mapToDomain(entity));
+  }
+
   async findByCode(code: string): Promise<Patient | null> {
     const entity = await this.ormRepository.findOneBy({ patientCode: code });
     return entity ? this.mapToDomain(entity) : null;

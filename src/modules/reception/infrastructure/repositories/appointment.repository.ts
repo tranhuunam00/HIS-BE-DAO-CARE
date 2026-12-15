@@ -36,6 +36,10 @@ export class AppointmentRepository implements IAppointmentRepository {
       entity.room,
       entity.service,
       entity.specialtyId,
+      entity.cancelReason ?? null,
+      entity.cancelledAt ?? null,
+      entity.cancelledBy ?? null,
+      entity.cancelledByPatient ?? null,
     );
   }
 

@@ -1,5 +1,12 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { CreatePatientUseCase, UpdatePatientUseCase, ListPatientsUseCase, GetPatientUseCase } from '../patient.use-cases';
+import {
+  CreatePatientUseCase,
+  UpdatePatientUseCase,
+  ListPatientsUseCase,
+  GetPatientUseCase,
+  DUPLICATE_FAMILY_PROFILE_MESSAGE,
+  normalizePersonName,
+} from '../patient.use-cases';
 import { IPatientRepository } from '../../../domain/repositories/patient.repository.interface';
 import { Patient } from '../../../domain/entities/patient.model';
 import { DataSource } from 'typeorm';
@@ -35,6 +42,7 @@ describe('PatientUseCases', () => {
       findAll: jest.fn(),
       findById: jest.fn(),
       findByPhone: jest.fn(),
+      findAllByPhone: jest.fn().mockResolvedValue([]),
       findByCode: jest.fn(),
       findByCccd: jest.fn(),
       save: jest.fn(),
@@ -84,20 +92,35 @@ describe('PatientUseCases', () => {
       const result = await createPatientUseCase.execute(createDto);
 
       expect(result.id).toBe('patient-uuid-1');
-      expect(mockPatientRepository.findByPhone).toHaveBeenCalledWith(createDto.phone);
+      expect(mockPatientRepository.findAllByPhone).toHaveBeenCalledWith(createDto.phone);
       expect(mockPatientRepository.findByCccd).toHaveBeenCalledWith(createDto.cccd);
       expect(mockPatientRepository.save).toHaveBeenCalled();
       // Mã bệnh nhân sinh theo năm hiện tại, không còn cố định 2026 / đếm bản ghi
       expect(mockPatientRepository.nextCode).toHaveBeenCalledWith(`BN-${new Date().getFullYear()}-`);
     });
 
-    it('should throw ConflictException if phone is already registered', async () => {
-      mockPatientRepository.findByPhone.mockResolvedValue(mockPatient);
+    it('allows a family member to share the phone of an existing profile', async () => {
+      mockPatientRepository.findAllByPhone.mockResolvedValue([mockPatient]);
+      mockPatientRepository.findByCccd.mockResolvedValue(null);
+      mockPatientRepository.save.mockImplementation(async (data) => ({ ...mockPatient, ...data, id: 'child-id' }) as any);
 
-      await expect(createPatientUseCase.execute(createDto)).rejects.toThrow(
-        new ConflictException('Số điện thoại bệnh nhân đã tồn tại trong hệ thống')
-      );
-      expect(mockPatientRepository.findByPhone).toHaveBeenCalledWith(createDto.phone);
+      const result = await createPatientUseCase.execute({
+        fullName: 'Nguyễn Bé Na',
+        dob: '2018-06-01',
+        gender: 'FEMALE' as any,
+        phone: mockPatient.phone,
+      });
+
+      expect(result.id).toBe('child-id');
+      expect(result.phone).toBe(mockPatient.phone);
+    });
+
+    it('rejects a second profile for the same person (same phone, name and birth date)', async () => {
+      mockPatientRepository.findAllByPhone.mockResolvedValue([mockPatient]);
+
+      await expect(
+        createPatientUseCase.execute({ ...createDto, fullName: 'nguyen  van a', cccd: undefined }),
+      ).rejects.toThrow(new ConflictException(DUPLICATE_FAMILY_PROFILE_MESSAGE));
       expect(mockPatientRepository.save).not.toHaveBeenCalled();
     });
 
@@ -142,12 +165,12 @@ describe('PatientUseCases', () => {
       );
     });
 
-    it('should throw ConflictException if updated phone is already used by another patient', async () => {
+    it('rejects moving a profile onto a phone that already has the same person', async () => {
       mockPatientRepository.findById.mockResolvedValue(mockPatient);
-      mockPatientRepository.findByPhone.mockResolvedValue({ ...mockPatient, id: 'patient-uuid-2' } as any);
+      mockPatientRepository.findAllByPhone.mockResolvedValue([{ ...mockPatient, id: 'patient-uuid-2' } as any]);
 
       await expect(updatePatientUseCase.execute('patient-uuid-1', updateDto)).rejects.toThrow(
-        new ConflictException('Số điện thoại này đã được sử dụng bởi bệnh nhân khác')
+        new ConflictException(DUPLICATE_FAMILY_PROFILE_MESSAGE)
       );
     });
 
@@ -172,7 +195,6 @@ describe('PatientUseCases', () => {
 
       expect(result.phone).toBe(mockPatient.phone);
       expect(result.cccd).toBe(mockPatient.cccd);
-      expect(mockPatientRepository.findByPhone).not.toHaveBeenCalled();
       expect(mockPatientRepository.findByCccd).not.toHaveBeenCalled();
     });
   });
@@ -229,6 +251,13 @@ describe('PatientUseCases', () => {
       await updatePatientUseCase.execute('patient-uuid-1', { cccd: ` ${mockPatient.cccd} ` } as any);
 
       expect(mockPatientRepository.findByCccd).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('normalizePersonName', () => {
+    it('ignores case, Vietnamese diacritics and extra spaces', () => {
+      expect(normalizePersonName('  NGUYỄN   Văn  Đức ')).toBe('nguyen van duc');
+      expect(normalizePersonName(null)).toBe('');
     });
   });
 });

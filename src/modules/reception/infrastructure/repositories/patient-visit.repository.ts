@@ -7,6 +7,9 @@ import { PatientVisitOrmEntity } from '../database/patient-visit.entity';
 import { OrderOrmEntity } from '../../../billing/infrastructure/database/order.entity';
 import { OrderItemOrmEntity } from '../../../billing/infrastructure/database/order-item.entity';
 import { VISIT_PRIORITY } from '../../../../common/constants/workflow.constants';
+import { MedicalRecordOrmEntity } from '../../../clinical/infrastructure/database/medical-record.entity';
+import { PrescriptionOrmEntity } from '../../../clinical/infrastructure/database/prescription.entity';
+import { MEDICAL_RECORD_STATUS } from '../../../clinical/domain/constants/clinical.constants';
 
 @Injectable()
 export class PatientVisitRepository implements IPatientVisitRepository {
@@ -42,10 +45,34 @@ export class PatientVisitRepository implements IPatientVisitRepository {
       entity.currentRoom,
       entity.currentDoctor,
       entity.currentNurse,
+      entity.spo2 ?? null,
     );
     (domain as any).order = (entity as any).order;
     (domain as any).appointment = entity.appointment;
+    (domain as any).medicalRecord = (entity as any).medicalRecord;
+    (domain as any).prescription = (entity as any).prescription;
     return domain;
+  }
+
+  /** Gắn bệnh án ĐÃ HOÀN TẤT + đơn thuốc để trả chẩn đoán/lời dặn/đơn thuốc cùng lượt khám. */
+  private async attachFinalizedClinical(entities: PatientVisitOrmEntity[]): Promise<void> {
+    if (entities.length === 0) return;
+    const visitIds = entities.map((e) => e.id);
+    const records = await this.ormRepository.manager.find(MedicalRecordOrmEntity, {
+      where: { visitId: In(visitIds), status: MEDICAL_RECORD_STATUS.FINALIZED },
+      relations: { diagnoses: true },
+    });
+    if (records.length === 0) return;
+    const prescriptions = await this.ormRepository.manager.find(PrescriptionOrmEntity, {
+      where: { visitId: In(records.map((r) => r.visitId)) },
+      relations: { items: true },
+    });
+    for (const entity of entities) {
+      const record = records.find((r) => r.visitId === entity.id);
+      if (!record) continue;
+      (entity as any).medicalRecord = record;
+      (entity as any).prescription = prescriptions.find((p) => p.visitId === entity.id) ?? null;
+    }
   }
 
   async findAll(filters: {
@@ -119,6 +146,7 @@ export class PatientVisitRepository implements IPatientVisitRepository {
           (entity as any).order = order;
         }
       }
+      await this.attachFinalizedClinical(entities);
     }
     return entities.map((e) => this.mapToDomain(e));
   }
@@ -128,7 +156,9 @@ export class PatientVisitRepository implements IPatientVisitRepository {
       where: { id },
       relations: { patient: true, currentRoom: true, currentDoctor: true, currentNurse: true, branch: true },
     });
-    return entity ? this.mapToDomain(entity) : null;
+    if (!entity) return null;
+    await this.attachFinalizedClinical([entity]);
+    return this.mapToDomain(entity);
   }
 
   async findByCode(code: string): Promise<PatientVisit | null> {

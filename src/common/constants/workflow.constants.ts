@@ -15,6 +15,12 @@ export const PATIENT_VISIT_STATUS = {
   CANCELLED: 'CANCELLED',
 } as const;
 
+/** Giới hạn hợp lệ của chỉ số sinh hiệu. */
+export const VITAL_LIMITS = {
+  SPO2_MIN: 0,
+  SPO2_MAX: 100,
+} as const;
+
 export const VISIT_PRIORITY = {
   EMERGENCY: 'EMERGENCY',
   PRIORITY: 'PRIORITY',

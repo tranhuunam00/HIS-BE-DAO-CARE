@@ -15,7 +15,7 @@ import { PatientVisitController } from './controllers/patient-visit.controller';
 
 import { IPatientRepositoryToken, ListPatientsUseCase, GetPatientUseCase, CreatePatientUseCase, UpdatePatientUseCase } from '../../application/use-cases/patient.use-cases';
 import { ResetPatientPasswordUseCase } from '../../application/use-cases/reset-patient-password.use-case';
-import { IAppointmentRepositoryToken, ListAppointmentsUseCase, GetAppointmentUseCase, CreateAppointmentUseCase, UpdateAppointmentUseCase } from '../../application/use-cases/appointment.use-cases';
+import { IAppointmentRepositoryToken, ListAppointmentsUseCase, GetAppointmentUseCase, CreateAppointmentUseCase, UpdateAppointmentUseCase, CancelAppointmentUseCase } from '../../application/use-cases/appointment.use-cases';
 import { IPatientVisitRepositoryToken, ListPatientVisitsUseCase, GetPatientVisitUseCase, CheckInUseCase, UpdateVitalSignsUseCase, TransferRoomUseCase, ConfirmResultsWaitUseCase, AcceptPatientUseCase, CompletePatientUseCase } from '../../application/use-cases/patient-visit.use-cases';
 
 import { RoomOrmEntity } from '../../../org/infrastructure/database/room.entity';
@@ -63,6 +63,7 @@ import { PatientAccessService } from '../../infrastructure/services/patient-acce
     GetAppointmentUseCase,
     CreateAppointmentUseCase,
     UpdateAppointmentUseCase,
+    CancelAppointmentUseCase,
     // PatientVisit Use Cases
     ListPatientVisitsUseCase,
     GetPatientVisitUseCase,

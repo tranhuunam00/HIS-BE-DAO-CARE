@@ -40,6 +40,7 @@ import {
   resolveDefaultTransferStatus,
   validateTransfer,
 } from '../../../../common/domain/visit-status.policy';
+import { buildVisitClinicalSummary } from '../../../clinical/domain/policies/medical-record.policy';
 
 export const IPatientVisitRepositoryToken = 'IPatientVisitRepository';
 export const IAppointmentRepositoryToken = 'IAppointmentRepository';
@@ -61,10 +62,11 @@ const queueCodePrefixFor = (priorityLevel: string): string =>
       : QUEUE_CODE_PREFIX.REGULAR;
 
 export function mapVisitToDto(model: PatientVisit): PatientVisitResponseDto {
-  // Chưa có bảng hồ sơ lâm sàng (chẩn đoán ICD-10, đơn thuốc): KHÔNG tự sinh dữ liệu mẫu.
-  const diagnosis: string | null = null;
-  const advice: string | null = null;
-  const prescriptions: any[] = [];
+  // Tóm tắt lâm sàng chỉ lấy từ bệnh án ĐÃ HOÀN TẤT (repository gắn kèm khi tải lượt khám).
+  const { diagnosis, advice, prescriptions } = buildVisitClinicalSummary(
+    (model as any).medicalRecord,
+    (model as any).prescription,
+  );
 
   return {
     id: model.id,
@@ -91,6 +93,7 @@ export function mapVisitToDto(model: PatientVisit): PatientVisitResponseDto {
     temperature: model.temperature,
     weight: model.weight,
     height: model.height,
+    spo2: model.spo2 ?? null,
     diagnosis,
     advice,
     prescriptions,

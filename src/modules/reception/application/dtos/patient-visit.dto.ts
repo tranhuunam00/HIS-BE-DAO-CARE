@@ -3,6 +3,7 @@ import { IsNotEmpty, IsOptional, IsString, IsUUID, IsNumber, IsInt, Min, Max, Is
 import {
   PATIENT_VISIT_STATUS,
   VISIT_PRIORITY,
+  VITAL_LIMITS,
   type PatientVisitStatus,
   type VisitPriority,
 } from '../../../../common/constants/workflow.constants';
@@ -98,6 +99,13 @@ export class UpdateVitalSignsDto {
   @IsOptional()
   @IsNumber()
   height?: number;
+
+  @ApiPropertyOptional({ description: 'SpO2 (%)' })
+  @IsOptional()
+  @IsInt()
+  @Min(VITAL_LIMITS.SPO2_MIN)
+  @Max(VITAL_LIMITS.SPO2_MAX)
+  spo2?: number;
 }
 
 export class TransferRoomDto {
@@ -193,18 +201,25 @@ export class PatientVisitResponseDto {
   @ApiProperty({ required: false })
   height: number | null;
 
+  @ApiProperty({ required: false, nullable: true, description: 'SpO2 (%)' })
+  spo2?: number | null;
+
   @ApiProperty({
     required: false,
     nullable: true,
-    description: 'Chẩn đoán từ hồ sơ lâm sàng. Luôn null cho tới khi có module hồ sơ bệnh án (không còn dữ liệu mẫu).',
+    description: 'Chẩn đoán từ bệnh án ĐÃ HOÀN TẤT (chẩn đoán chính đứng đầu, "mã - tên"; nối bằng "; "). null nếu chưa hoàn tất.',
   })
   diagnosis?: string | null;
 
-  @ApiProperty({ required: false, nullable: true, description: 'Lời dặn bác sĩ. Luôn null cho tới khi có hồ sơ bệnh án.' })
+  @ApiProperty({ required: false, nullable: true, description: 'Lời dặn từ bệnh án đã hoàn tất.' })
   advice?: string | null;
 
-  @ApiProperty({ required: false, type: [Object], description: 'Đơn thuốc. Luôn rỗng cho tới khi có module kê đơn.' })
-  prescriptions?: any[];
+  @ApiProperty({
+    required: false,
+    type: [Object],
+    description: 'Đơn thuốc của bệnh án đã hoàn tất: [{ name, instruction, quantity }]. Rỗng nếu chưa hoàn tất.',
+  })
+  prescriptions?: Array<{ name: string; instruction: string; quantity: string }>;
 
   @ApiProperty({ required: false })
   appointment?: any;

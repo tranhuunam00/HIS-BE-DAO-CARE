@@ -46,6 +46,7 @@ import { BranchAllowedIpController } from './controllers/branch-allowed-ip.contr
 import { ScopedPermissionController } from './controllers/scoped-permission.controller';
 import { AuditLogController } from './controllers/audit-log.controller';
 import { ScopedPermissionOrmEntity } from '../../infrastructure/database/scoped-permission.entity';
+import { PatientRegisterUseCase } from '../../application/use-cases/patient-register.use-case';
 import { CreateAuditLogUseCase, IAuditLogRepositoryToken } from '../../application/use-cases/create-audit-log.use-case';
 import { ListAuditLogsUseCase } from '../../application/use-cases/list-audit-logs.use-case';
 import {
@@ -119,6 +120,7 @@ dotenv.config({ path: path.join(__dirname, '../../../../../../.env') });
     SaveUserCustomPermissionsUseCase,
     DeleteScopedPermissionUseCase,
     CreateAuditLogUseCase,
+    PatientRegisterUseCase,
     ListAuditLogsUseCase,
     {
       provide: IUserRepositoryToken,

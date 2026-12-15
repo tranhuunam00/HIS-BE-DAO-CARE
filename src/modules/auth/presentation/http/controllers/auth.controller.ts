@@ -3,6 +3,10 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { LoginUseCase } from '../../../application/use-cases/login.use-case';
 import { GoogleLoginUseCase } from '../../../application/use-cases/google-login.use-case';
 import { RegisterUseCase } from '../../../application/use-cases/register.use-case';
+import { PatientRegisterUseCase } from '../../../application/use-cases/patient-register.use-case';
+import { CreateAuditLogUseCase } from '../../../application/use-cases/create-audit-log.use-case';
+import { PatientRegisterDto } from '../../../application/dtos/patient-register.dto';
+import { AUDIT_LOG_ACTION, AUDIT_LOG_MODULE, PATIENT_ROLE_NAME } from '../../../domain/constants/auth.constants';
 import { RefreshTokenUseCase } from '../../../application/use-cases/refresh-token.use-case';
 import { LogoutUseCase } from '../../../application/use-cases/logout.use-case';
 import { GetCurrentUserUseCase } from '../../../application/use-cases/get-current-user.use-case';
@@ -12,6 +16,8 @@ import { RegisterDto } from '../../../application/dtos/register.dto';
 import { TokenResponseDto } from '../../../application/dtos/token-response.dto';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { JwtRefreshGuard } from '../guards/jwt-refresh.guard';
+import { PermissionsGuard } from '../guards/permissions.guard';
+import { RequirePermissions } from '../decorators/require-permissions.decorator';
 import type { Request } from 'express';
 import { ThrottlerGuard } from '@nestjs/throttler';
 
@@ -24,13 +30,28 @@ export class AuthController {
     private readonly registerUseCase: RegisterUseCase,
     private readonly refreshTokenUseCase: RefreshTokenUseCase,
     private readonly logoutUseCase: LogoutUseCase,
-    private readonly getCurrentUserUseCase: GetCurrentUserUseCase
+    private readonly getCurrentUserUseCase: GetCurrentUserUseCase,
+    private readonly patientRegisterUseCase: PatientRegisterUseCase,
+    private readonly createAuditLogUseCase: CreateAuditLogUseCase,
   ) {}
 
+  private clientIp(req: Request): string | undefined {
+    const forwardedFor = req.headers['x-forwarded-for'];
+    return Array.isArray(forwardedFor)
+      ? forwardedFor[0]
+      : forwardedFor?.split(',')[0]?.trim() || req.ip;
+  }
+
   @Post('register')
-  @UseGuards(ThrottlerGuard)
+  // Bắt buộc đăng nhập + quyền tạo user: trước đây endpoint công khai cho phép
+  // bất kỳ ai tự tạo tài khoản với roleName tùy ý (kể cả ADMIN).
+  @UseGuards(ThrottlerGuard, JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions('user:create')
+  @ApiBearerAuth()
+  @ApiResponse({ status: 401, description: 'Chưa đăng nhập' })
+  @ApiResponse({ status: 403, description: 'Không có quyền tạo tài khoản' })
   @ApiResponse({ status: 429, description: 'Gửi quá nhiều yêu cầu' })
-  @ApiOperation({ summary: 'Đăng ký tài khoản nhân viên mới' })
+  @ApiOperation({ summary: 'Tạo tài khoản nhân viên mới (chỉ người có quyền user:create)' })
   @ApiResponse({ status: 201, description: 'Tài khoản đã được tạo thành công' })
   @ApiResponse({ status: 400, description: 'Dữ liệu đầu vào không hợp lệ' })
   @ApiResponse({ status: 409, description: 'Email đã được sử dụng' })
@@ -51,11 +72,35 @@ export class AuthController {
   @ApiResponse({ status: 200, type: TokenResponseDto, description: 'Đăng nhập thành công và nhận tokens' })
   @ApiResponse({ status: 401, description: 'Thông tin xác thực sai hoặc tài khoản bị khóa' })
   async login(@Body() dto: LoginDto, @Req() req: Request): Promise<TokenResponseDto> {
-    const forwardedFor = req.headers['x-forwarded-for'];
-    const clientIp = Array.isArray(forwardedFor)
-      ? forwardedFor[0]
-      : forwardedFor?.split(',')[0]?.trim() || req.ip;
-    return await this.loginUseCase.execute(dto, clientIp);
+    return await this.loginUseCase.execute(dto, this.clientIp(req));
+  }
+
+  @Post('patient-register')
+  @UseGuards(ThrottlerGuard)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Bệnh nhân tự đăng ký tài khoản app bằng SĐT + mật khẩu (công khai)',
+    description:
+      'Tên đăng nhập là SĐT. Nhận lại hồ sơ đặt lịch nhanh cùng SĐT và họ tên nếu chưa từng khám. ' +
+      'SĐT đã có lịch sử khám bị từ chối (409) — lễ tân kích hoạt sau khi đối chiếu giấy tờ.',
+  })
+  @ApiResponse({ status: 201, type: TokenResponseDto, description: 'Đăng ký thành công, trả về tokens như đăng nhập' })
+  @ApiResponse({ status: 409, description: 'SĐT đã có tài khoản hoặc đã có hồ sơ khám' })
+  @ApiResponse({ status: 429, description: 'Gửi quá nhiều yêu cầu' })
+  async patientRegister(@Body() dto: PatientRegisterDto, @Req() req: Request): Promise<TokenResponseDto> {
+    const result = await this.patientRegisterUseCase.execute(dto);
+    await this.createAuditLogUseCase.execute({
+      userId: result.userId,
+      userName: dto.phone,
+      userRole: PATIENT_ROLE_NAME,
+      action: AUDIT_LOG_ACTION.PATIENT_SELF_REGISTER,
+      module: AUDIT_LOG_MODULE.AUTH,
+      description:
+        `Bệnh nhân tự đăng ký tài khoản app ${dto.phone}` +
+        (result.linkedExistingProfile ? ' (nhận lại hồ sơ đặt lịch nhanh)' : ''),
+      ipAddress: this.clientIp(req),
+    });
+    return await this.loginUseCase.execute({ email: dto.phone, password: dto.password }, this.clientIp(req));
   }
 
   @Post('google')

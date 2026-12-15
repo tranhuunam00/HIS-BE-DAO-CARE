@@ -1,11 +1,13 @@
-import { Controller, Get, Post, Put, Param, Body, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Put, Param, Body, Query, UseGuards, Req, HttpCode } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../../../auth/presentation/http/guards/permissions.guard';
 import { RequirePermissions } from '../../../../auth/presentation/http/decorators/require-permissions.decorator';
-import { ListAppointmentsUseCase, GetAppointmentUseCase, CreateAppointmentUseCase, UpdateAppointmentUseCase } from '../../../application/use-cases/appointment.use-cases';
-import { CreateAppointmentDto, UpdateAppointmentDto, AppointmentResponseDto } from '../../../application/dtos/appointment.dto';
+import { ListAppointmentsUseCase, GetAppointmentUseCase, CreateAppointmentUseCase, UpdateAppointmentUseCase, CancelAppointmentUseCase } from '../../../application/use-cases/appointment.use-cases';
+import { CreateAppointmentDto, UpdateAppointmentDto, AppointmentResponseDto, CancelAppointmentDto } from '../../../application/dtos/appointment.dto';
+import { CreateAuditLogUseCase } from '../../../../auth/application/use-cases/create-audit-log.use-case';
+import { AUDIT_LOG_ACTION, AUDIT_LOG_MODULE } from '../../../../auth/domain/constants/auth.constants';
 import { OptionalJwtAuthGuard } from '../../../../auth/presentation/http/guards/optional-jwt-auth.guard';
 import { CurrentUser } from '../../../../auth/presentation/http/decorators/current-user.decorator';
 import { PERMISSIONS } from '../../../../../common/constants/permission.constants';
@@ -19,6 +21,8 @@ export class AppointmentController {
     private readonly getAppointmentUseCase: GetAppointmentUseCase,
     private readonly createAppointmentUseCase: CreateAppointmentUseCase,
     private readonly updateAppointmentUseCase: UpdateAppointmentUseCase,
+    private readonly cancelAppointmentUseCase: CancelAppointmentUseCase,
+    private readonly createAuditLogUseCase: CreateAuditLogUseCase,
     private readonly patientAccess: PatientAccessService,
   ) {}
 
@@ -98,10 +102,50 @@ export class AppointmentController {
     @Param('id') id: string,
     @Body() dto: UpdateAppointmentDto,
   ): Promise<AppointmentResponseDto> {
-    if (this.patientAccess.isPatient(user)) {
+    const isPatient = this.patientAccess.isPatient(user);
+    if (isPatient) {
       const appointment = await this.getAppointmentUseCase.execute(id);
       await this.patientAccess.assertCanAccessPatient(user, appointment.patientId);
     }
-    return await this.updateAppointmentUseCase.execute(id, dto);
+    return await this.updateAppointmentUseCase.execute(id, dto, { isPatient });
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @ApiBearerAuth()
+  @RequirePermissions(PERMISSIONS.APPOINTMENT_WRITE)
+  @ApiOperation({
+    summary: 'Hủy lịch hẹn',
+    description:
+      'Nhân viên: bắt buộc lý do, hủy được mọi lịch chưa tiếp nhận. ' +
+      'Bệnh nhân: chỉ lịch của mình, lý do tùy chọn, trước giờ hẹn tối thiểu PATIENT_CANCEL_CUTOFF_MINUTES phút.',
+  })
+  @ApiResponse({ status: 200, type: AppointmentResponseDto })
+  @ApiResponse({ status: 409, description: 'Lịch đã tiếp nhận/đã hủy hoặc quá sát giờ hẹn' })
+  async cancel(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Body() dto: CancelAppointmentDto,
+    @Req() req: any,
+  ): Promise<AppointmentResponseDto> {
+    const isPatient = this.patientAccess.isPatient(user);
+    if (isPatient) {
+      const appointment = await this.getAppointmentUseCase.execute(id);
+      await this.patientAccess.assertCanAccessPatient(user, appointment.patientId);
+    }
+    const result = await this.cancelAppointmentUseCase.execute(id, dto, { userId: user?.sub ?? null, isPatient });
+    await this.createAuditLogUseCase.execute({
+      userId: user?.sub,
+      userName: req.user?.staffName || req.user?.username || req.user?.email,
+      userRole: req.user?.roleName || 'N/A',
+      action: AUDIT_LOG_ACTION.CANCEL_APPOINTMENT,
+      module: AUDIT_LOG_MODULE.RECEPTION,
+      description:
+        `${isPatient ? 'Bệnh nhân tự hủy' : 'Hủy'} lịch hẹn ${result.appointmentCode}` +
+        (result.cancelReason ? ` – lý do: ${result.cancelReason}` : ''),
+      ipAddress: req.ip,
+    });
+    return result;
   }
 }

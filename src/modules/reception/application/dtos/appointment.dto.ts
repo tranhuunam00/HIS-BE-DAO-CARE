@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsString, IsUUID, IsDateString, IsIn } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, IsUUID, IsDateString, IsIn, MaxLength } from 'class-validator';
 import {
   APPOINTMENT_STATUS,
   type AppointmentStatus,
@@ -108,10 +108,15 @@ export class UpdateAppointmentDto {
   @IsString()
   endTime?: string;
 
-  @ApiPropertyOptional({ enum: APPOINTMENT_STATUS })
+  @ApiPropertyOptional({
+    enum: [APPOINTMENT_STATUS.BOOKED, APPOINTMENT_STATUS.CONFIRMED],
+    description: 'Chỉ nhân viên xác nhận lịch. Hủy: POST /appointments/:id/cancel; tiếp nhận: luồng check-in.',
+  })
   @IsOptional()
   @IsString()
-  @IsIn(Object.values(APPOINTMENT_STATUS))
+  @IsIn([APPOINTMENT_STATUS.BOOKED, APPOINTMENT_STATUS.CONFIRMED], {
+    message: 'Chỉ đổi được trạng thái Đã đặt/Đã xác nhận. Hủy lịch dùng chức năng Hủy, tiếp nhận dùng Check-in.',
+  })
   status?: AppointmentStatus;
 
   @ApiPropertyOptional()
@@ -123,6 +128,14 @@ export class UpdateAppointmentDto {
   @IsOptional()
   @IsString()
   phone?: string;
+}
+
+export class CancelAppointmentDto {
+  @ApiPropertyOptional({ description: 'Lý do hủy (bắt buộc với nhân viên)', maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
 }
 
 export class AppointmentResponseDto {
@@ -185,6 +198,15 @@ export class AppointmentResponseDto {
 
   @ApiProperty()
   isGuest: boolean;
+
+  @ApiPropertyOptional({ description: 'Lý do hủy (khi status = CANCELLED)' })
+  cancelReason?: string | null;
+
+  @ApiPropertyOptional()
+  cancelledAt?: Date | null;
+
+  @ApiPropertyOptional({ description: 'true nếu bệnh nhân tự hủy trên app' })
+  cancelledByPatient?: boolean | null;
 
   @ApiProperty()
   createdAt: Date;

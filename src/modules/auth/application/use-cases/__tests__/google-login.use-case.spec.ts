@@ -29,7 +29,10 @@ describe('GoogleLoginUseCase', () => {
     count: jest.Mock;
     create: jest.Mock;
     save: jest.Mock;
+    manager: { find: jest.Mock; count: jest.Mock };
   };
+  let profilesByPhone: PatientOrmEntity[];
+  let visitCount: number;
   let permissionRepository: {
     find: jest.Mock;
   };
@@ -39,6 +42,8 @@ describe('GoogleLoginUseCase', () => {
     process.env.GOOGLE_MAILER_CLIENT_ID = googleClientId;
     usersDb = new Map();
     patientsByEmail = [];
+    profilesByPhone = [];
+    visitCount = 0;
 
     mockUserRepository = {
       findByEmail: jest.fn(async (email: string) => {
@@ -89,6 +94,10 @@ describe('GoogleLoginUseCase', () => {
         ...data,
       })),
       save: jest.fn(async (patient: PatientOrmEntity) => patient),
+      manager: {
+        find: jest.fn(async () => profilesByPhone),
+        count: jest.fn(async () => visitCount),
+      },
     };
 
     permissionRepository = {
@@ -226,5 +235,42 @@ describe('GoogleLoginUseCase', () => {
     expect(result.activePatientId).toBe('existing-patient-id');
     expect(patientRepository.save).not.toHaveBeenCalled();
     expect(roleRepository.save).not.toHaveBeenCalled();
+  });
+
+  describe('linking an existing profile by phone', () => {
+    const phoneProfile = () =>
+      ({
+        id: 'clinic-patient-id',
+        patientCode: 'BN-2026-0003',
+        fullName: 'Benh Nhan Cu',
+        dob: '1980-01-01',
+        gender: 'MALE',
+        phone: '0912000111',
+        email: null,
+        avatarUrl: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }) as unknown as PatientOrmEntity;
+
+    it('does NOT hand over a profile that already has visits to whoever claims the phone', async () => {
+      profilesByPhone = [phoneProfile()];
+      visitCount = 2;
+
+      const result = await createUseCase().execute({ idToken: 'valid-google-id-token', phone: '0912000111' });
+
+      expect(result.patients[0].id).toBe('patient-id'); // hồ sơ mới, không phải bệnh án cũ
+      expect(result.isNewPatientProfile).toBe(true);
+      expect(patientRepository.save).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'clinic-patient-id' }));
+    });
+
+    it('links a booking-only profile (no visits yet) to the Google account', async () => {
+      profilesByPhone = [phoneProfile()];
+      visitCount = 0;
+
+      const result = await createUseCase().execute({ idToken: 'valid-google-id-token', phone: '0912000111' });
+
+      expect(result.patients[0].id).toBe('clinic-patient-id');
+      expect(result.patients[0].email).toBe('patient@example.com');
+    });
   });
 });

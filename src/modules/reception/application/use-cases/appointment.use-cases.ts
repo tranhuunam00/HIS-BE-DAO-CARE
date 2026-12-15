@@ -1,10 +1,11 @@
-import { Inject, Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, ConflictException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { Appointment } from '../../domain/entities/appointment.model';
 import type { IAppointmentRepository } from '../../domain/repositories/appointment.repository.interface';
 import type { IPatientRepository } from '../../domain/repositories/patient.repository.interface';
-import { IPatientRepositoryToken, patientCodePrefix } from './patient.use-cases';
-import { CreateAppointmentDto, UpdateAppointmentDto, AppointmentResponseDto } from '../dtos/appointment.dto';
+import { IPatientRepositoryToken, patientCodePrefix, normalizePersonName } from './patient.use-cases';
+import type { Patient } from '../../domain/entities/patient.model';
+import { CreateAppointmentDto, UpdateAppointmentDto, AppointmentResponseDto, CancelAppointmentDto } from '../dtos/appointment.dto';
 import {
   APPOINTMENT_ACTIVE_STATUSES,
   APPOINTMENT_STATUS,
@@ -16,6 +17,7 @@ import {
   timeRangesOverlap,
   todayIsoDate,
   toShortDate,
+  nowClinicTime,
 } from '../../../../common/database/sequence.helpers';
 
 export const IAppointmentRepositoryToken = 'IAppointmentRepository';
@@ -26,6 +28,7 @@ export const APPOINTMENT_MESSAGES = {
   INVALID_TIME: 'Giờ hẹn không hợp lệ (định dạng HH:mm)',
   END_BEFORE_START: 'Giờ kết thúc phải sau giờ bắt đầu',
   PAST_DATE: 'Không thể đặt lịch cho ngày đã qua',
+  PAST_TIME: 'Giờ hẹn hôm nay đã qua, vui lòng chọn giờ muộn hơn',
   DOCTOR_SLOT_TAKEN: 'Bác sĩ đã có lịch hẹn trùng khung giờ này, vui lòng chọn giờ khác',
   GUEST_PHONE_REQUIRED: 'Số điện thoại liên hệ là bắt buộc khi đặt lịch vãng lai',
   NOT_EDITABLE: 'Không thể chỉnh sửa lịch hẹn đã tiếp nhận hoặc đã hủy',
@@ -33,23 +36,79 @@ export const APPOINTMENT_MESSAGES = {
 
 const DEFAULT_GUEST_NAME = 'Khách vãng lai';
 
+/** Bệnh nhân chỉ được tự hủy trên app trước giờ hẹn ít nhất ngần này phút. */
+export const PATIENT_CANCEL_CUTOFF_MINUTES = 60;
+
+export const CANCEL_MESSAGES = {
+  NOT_CANCELLABLE: 'Chỉ hủy được lịch hẹn đang chờ khám (chưa tiếp nhận, chưa hủy)',
+  TOO_LATE: `Chỉ hủy được trên app trước giờ hẹn ít nhất ${PATIENT_CANCEL_CUTOFF_MINUTES} phút. Vui lòng gọi hotline phòng khám.`,
+  REASON_REQUIRED: 'Vui lòng nhập lý do hủy lịch',
+  PATIENT_STATUS_FORBIDDEN: 'Bệnh nhân không được tự đổi trạng thái lịch hẹn',
+} as const;
+
+export function mapAppointmentToDto(model: Appointment): AppointmentResponseDto {
+  return {
+    id: model.id,
+    appointmentCode: model.appointmentCode,
+    patientId: model.patientId,
+    patient: model.patient,
+    branchId: model.branchId,
+    doctorId: model.doctorId,
+    doctor: model.doctor,
+    roomId: model.roomId,
+    room: model.room,
+    serviceId: model.serviceId,
+    service: model.service,
+    specialtyId: model.specialtyId || null,
+    appointmentDate: model.appointmentDate,
+    startTime: model.startTime,
+    endTime: model.endTime,
+    status: model.status,
+    notes: model.notes,
+    phone: model.phone,
+    isGuest: model.isGuest,
+    cancelReason: model.cancelReason ?? null,
+    cancelledAt: model.cancelledAt ?? null,
+    cancelledByPatient: model.cancelledByPatient ?? null,
+    createdAt: model.createdAt!,
+    updatedAt: model.updatedAt!,
+  };
+}
+
+/** Thời điểm bắt đầu lịch hẹn theo giờ phòng khám (UTC+7, không có giờ mùa hè). */
+export function appointmentStartsAt(appointmentDate: string | Date, startTime: string): Date {
+  const date = appointmentDate instanceof Date
+    ? todayIsoDate(appointmentDate)
+    : String(appointmentDate).slice(0, 10);
+  return new Date(`${date}T${startTime}:00+07:00`);
+}
+
 /**
  * Kiểm tra khung giờ và trùng lịch bác sĩ (bỏ qua lịch đã hủy và chính lịch đang sửa).
- * Ngày hẹn so với hôm nay theo cùng quy ước UTC như phần còn lại của hệ thống.
+ * Ngày/giờ hẹn so với thời điểm hiện tại theo múi giờ phòng khám (Asia/Ho_Chi_Minh).
  */
 export async function validateAppointmentSlot(
   repository: IAppointmentRepository,
   slot: { doctorId?: string | null; appointmentDate: string; startTime: string; endTime: string },
   excludeAppointmentId?: string,
+  options: { now?: Date; checkPast?: boolean } = {},
 ): Promise<void> {
+  const { now = new Date(), checkPast = true } = options;
   if (!TIME_PATTERN.test(slot.startTime) || !TIME_PATTERN.test(slot.endTime)) {
     throw new BadRequestException(APPOINTMENT_MESSAGES.INVALID_TIME);
   }
   if (slot.endTime <= slot.startTime) {
     throw new BadRequestException(APPOINTMENT_MESSAGES.END_BEFORE_START);
   }
-  if (slot.appointmentDate.slice(0, 10) < todayIsoDate()) {
-    throw new BadRequestException(APPOINTMENT_MESSAGES.PAST_DATE);
+  if (checkPast) {
+    const today = todayIsoDate(now);
+    const day = slot.appointmentDate.slice(0, 10);
+    if (day < today) {
+      throw new BadRequestException(APPOINTMENT_MESSAGES.PAST_DATE);
+    }
+    if (day === today && slot.startTime < nowClinicTime(now)) {
+      throw new BadRequestException(APPOINTMENT_MESSAGES.PAST_TIME);
+    }
   }
   if (!slot.doctorId) return;
 
@@ -74,34 +133,9 @@ export class ListAppointmentsUseCase {
 
   async execute(filters: { patientId?: string; branchId?: string; doctorId?: string; date?: string; status?: string; phone?: string; startDate?: string; endDate?: string }): Promise<AppointmentResponseDto[]> {
     const list = await this.repository.findAll(filters);
-    return list.map(this.mapToDto);
+    return list.map(mapAppointmentToDto);
   }
 
-  private mapToDto(model: Appointment): AppointmentResponseDto {
-    return {
-      id: model.id,
-      appointmentCode: model.appointmentCode,
-      patientId: model.patientId,
-      patient: model.patient,
-      branchId: model.branchId,
-      doctorId: model.doctorId,
-      doctor: model.doctor,
-      roomId: model.roomId,
-      room: model.room,
-      serviceId: model.serviceId,
-      service: model.service,
-      specialtyId: model.specialtyId || null,
-      appointmentDate: model.appointmentDate,
-      startTime: model.startTime,
-      endTime: model.endTime,
-      status: model.status,
-      notes: model.notes,
-      phone: model.phone,
-      isGuest: model.isGuest,
-      createdAt: model.createdAt!,
-      updatedAt: model.updatedAt!,
-    };
-  }
 }
 
 @Injectable()
@@ -116,34 +150,9 @@ export class GetAppointmentUseCase {
     if (!appointment) {
       throw new NotFoundException('Không tìm thấy lịch hẹn');
     }
-    return this.mapToDto(appointment);
+    return mapAppointmentToDto(appointment);
   }
 
-  private mapToDto(model: Appointment): AppointmentResponseDto {
-    return {
-      id: model.id,
-      appointmentCode: model.appointmentCode,
-      patientId: model.patientId,
-      patient: model.patient,
-      branchId: model.branchId,
-      doctorId: model.doctorId,
-      doctor: model.doctor,
-      roomId: model.roomId,
-      room: model.room,
-      serviceId: model.serviceId,
-      service: model.service,
-      specialtyId: model.specialtyId || null,
-      appointmentDate: model.appointmentDate,
-      startTime: model.startTime,
-      endTime: model.endTime,
-      status: model.status,
-      notes: model.notes,
-      phone: model.phone,
-      isGuest: model.isGuest,
-      createdAt: model.createdAt!,
-      updatedAt: model.updatedAt!,
-    };
-  }
 }
 
 @Injectable()
@@ -167,16 +176,19 @@ export class CreateAppointmentUseCase {
         throw new ConflictException(APPOINTMENT_MESSAGES.GUEST_PHONE_REQUIRED);
       }
 
-      // Check if patient with this phone number already exists
-      const existingPatient = await this.patientRepository.findByPhone(dto.phone);
+      // Cả gia đình có thể dùng chung SĐT: ưu tiên hồ sơ trùng họ tên; không nhập tên và SĐT
+      // chỉ có 1 hồ sơ thì dùng hồ sơ đó; còn lại tạo hồ sơ mới cho người được đặt lịch.
+      const existingPatient = pickPatientForGuestBooking(
+        await this.patientRepository.findAllByPhone(dto.phone),
+        dto.patientFullName,
+      );
       if (existingPatient) {
         patientId = existingPatient.id;
       } else {
-        // Auto-create a new patient profile
         const guestPhone = dto.phone;
         const newPatient = await retryOnUniqueViolation(async () => this.patientRepository.save({
           patientCode: await this.patientRepository.nextCode(patientCodePrefix()),
-          fullName: dto.patientFullName || DEFAULT_GUEST_NAME,
+          fullName: dto.patientFullName?.trim() || DEFAULT_GUEST_NAME,
           dob: dto.patientDob || null,
           gender: PATIENT_GENDER.OTHER,
           phone: guestPhone,
@@ -211,34 +223,9 @@ export class CreateAppointmentUseCase {
       isGuest,
     }));
 
-    return this.mapToDto(newAppointment);
+    return mapAppointmentToDto(newAppointment);
   }
 
-  private mapToDto(model: Appointment): AppointmentResponseDto {
-    return {
-      id: model.id,
-      appointmentCode: model.appointmentCode,
-      patientId: model.patientId,
-      patient: model.patient,
-      branchId: model.branchId,
-      doctorId: model.doctorId,
-      doctor: model.doctor,
-      roomId: model.roomId,
-      room: model.room,
-      serviceId: model.serviceId,
-      service: model.service,
-      specialtyId: model.specialtyId || null,
-      appointmentDate: model.appointmentDate,
-      startTime: model.startTime,
-      endTime: model.endTime,
-      status: model.status,
-      notes: model.notes,
-      phone: model.phone,
-      isGuest: model.isGuest,
-      createdAt: model.createdAt!,
-      updatedAt: model.updatedAt!,
-    };
-  }
 }
 
 @Injectable()
@@ -248,7 +235,11 @@ export class UpdateAppointmentUseCase {
     private readonly repository: IAppointmentRepository,
   ) {}
 
-  async execute(id: string, dto: UpdateAppointmentDto): Promise<AppointmentResponseDto> {
+  async execute(
+    id: string,
+    dto: UpdateAppointmentDto,
+    actor: { isPatient: boolean } = { isPatient: false },
+  ): Promise<AppointmentResponseDto> {
     const appointment = await this.repository.findById(id);
     if (!appointment) {
       throw new NotFoundException('Không tìm thấy lịch hẹn');
@@ -258,12 +249,22 @@ export class UpdateAppointmentUseCase {
       throw new ConflictException(APPOINTMENT_MESSAGES.NOT_EDITABLE);
     }
 
+    // Bệnh nhân không tự xác nhận lịch; hủy đi qua CancelAppointmentUseCase
+    if (actor.isPatient && dto.status !== undefined && dto.status !== appointment.status) {
+      throw new ForbiddenException(CANCEL_MESSAGES.PATIENT_STATUS_FORBIDDEN);
+    }
+
     const slotChanged =
       dto.doctorId !== undefined ||
       dto.appointmentDate !== undefined ||
       dto.startTime !== undefined ||
       dto.endTime !== undefined;
     if (slotChanged) {
+      // Form sửa thường gửi lại cả ngày/giờ cũ: chỉ chặn "giờ đã qua" khi thực sự dời lịch
+      const timeMoved =
+        (dto.appointmentDate !== undefined &&
+          dto.appointmentDate.slice(0, 10) !== appointment.appointmentDate.slice(0, 10)) ||
+        (dto.startTime !== undefined && dto.startTime !== appointment.startTime);
       await validateAppointmentSlot(
         this.repository,
         {
@@ -273,6 +274,7 @@ export class UpdateAppointmentUseCase {
           endTime: dto.endTime ?? appointment.endTime,
         },
         appointment.id,
+        { checkPast: timeMoved },
       );
     }
 
@@ -281,32 +283,60 @@ export class UpdateAppointmentUseCase {
       ...dto,
     });
 
-    return this.mapToDto(updated);
+    return mapAppointmentToDto(updated);
   }
 
-  private mapToDto(model: Appointment): AppointmentResponseDto {
-    return {
-      id: model.id,
-      appointmentCode: model.appointmentCode,
-      patientId: model.patientId,
-      patient: model.patient,
-      branchId: model.branchId,
-      doctorId: model.doctorId,
-      doctor: model.doctor,
-      roomId: model.roomId,
-      room: model.room,
-      serviceId: model.serviceId,
-      service: model.service,
-      specialtyId: model.specialtyId || null,
-      appointmentDate: model.appointmentDate,
-      startTime: model.startTime,
-      endTime: model.endTime,
-      status: model.status,
-      notes: model.notes,
-      phone: model.phone,
-      isGuest: model.isGuest,
-      createdAt: model.createdAt!,
-      updatedAt: model.updatedAt!,
-    };
+}
+
+/** Chọn hồ sơ có sẵn cho lượt đặt lịch nhanh theo SĐT (SĐT có thể dùng chung cả gia đình). */
+export function pickPatientForGuestBooking(candidates: Patient[], fullName?: string | null): Patient | null {
+  if (candidates.length === 0) return null;
+  const wanted = normalizePersonName(fullName);
+  if (wanted) {
+    return candidates.find((p) => normalizePersonName(p.fullName) === wanted) ?? null;
+  }
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
+export interface CancelActor {
+  userId: string | null;
+  isPatient: boolean;
+}
+
+@Injectable()
+export class CancelAppointmentUseCase {
+  constructor(
+    @Inject(IAppointmentRepositoryToken)
+    private readonly repository: IAppointmentRepository,
+  ) {}
+
+  async execute(id: string, dto: CancelAppointmentDto, actor: CancelActor, now: Date = new Date()): Promise<AppointmentResponseDto> {
+    const appointment = await this.repository.findById(id);
+    if (!appointment) {
+      throw new NotFoundException('Không tìm thấy lịch hẹn');
+    }
+    if (!APPOINTMENT_ACTIVE_STATUSES.includes(appointment.status)) {
+      throw new ConflictException(CANCEL_MESSAGES.NOT_CANCELLABLE);
+    }
+
+    const reason = dto.reason?.trim() || null;
+    if (actor.isPatient) {
+      const startsAt = appointmentStartsAt(appointment.appointmentDate, appointment.startTime);
+      if (startsAt.getTime() - now.getTime() < PATIENT_CANCEL_CUTOFF_MINUTES * 60_000) {
+        throw new ConflictException(CANCEL_MESSAGES.TOO_LATE);
+      }
+    } else if (!reason) {
+      throw new BadRequestException(CANCEL_MESSAGES.REASON_REQUIRED);
+    }
+
+    const updated = await this.repository.save({
+      ...appointment,
+      status: APPOINTMENT_STATUS.CANCELLED,
+      cancelReason: reason,
+      cancelledAt: now,
+      cancelledBy: actor.userId,
+      cancelledByPatient: actor.isPatient,
+    });
+    return mapAppointmentToDto(updated);
   }
 }
