@@ -1,3 +1,4 @@
+import { nextSequenceCode } from '../../../../common/database/sequence.helpers';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Like } from 'typeorm';
@@ -81,5 +82,9 @@ export class PatientRepository implements IPatientRepository {
 
   async countAll(): Promise<number> {
     return await this.ormRepository.count();
+  }
+
+  async nextCode(prefix: string): Promise<string> {
+    return await nextSequenceCode(this.ormRepository.manager, PatientOrmEntity, 'patientCode', prefix);
   }
 }

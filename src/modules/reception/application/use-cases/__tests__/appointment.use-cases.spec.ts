@@ -24,6 +24,9 @@ describe('AppointmentUseCases', () => {
     new Date(), new Date()
   );
 
+  // Ngày hẹn luôn ở tương lai để qua kiểm tra 'không đặt lịch ngày đã qua'
+  const FUTURE_DATE = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
   const mockAppointment = new Appointment(
     'appointment-uuid-1',
     'LH260706-0001',
@@ -32,7 +35,7 @@ describe('AppointmentUseCases', () => {
     'doctor-uuid-1',
     'room-uuid-1',
     'service-uuid-1',
-    '2026-07-06',
+    FUTURE_DATE,
     '08:30',
     '09:00',
     'BOOKED',
@@ -50,6 +53,8 @@ describe('AppointmentUseCases', () => {
       findByCode: jest.fn(),
       save: jest.fn(),
       countAll: jest.fn(),
+      getDoctorAppointments: jest.fn().mockResolvedValue([]),
+      nextCode: jest.fn().mockResolvedValue('LH261222-0001'),
     } as any;
 
     mockPatientRepository = {
@@ -61,6 +66,7 @@ describe('AppointmentUseCases', () => {
       save: jest.fn(),
       delete: jest.fn(),
       countAll: jest.fn(),
+      nextCode: jest.fn().mockResolvedValue('BN-2026-0001'),
     } as any;
 
     listAppointmentsUseCase = new ListAppointmentsUseCase(mockAppointmentRepository);
@@ -76,7 +82,7 @@ describe('AppointmentUseCases', () => {
       doctorId: 'doctor-uuid-1',
       roomId: 'room-uuid-1',
       serviceId: 'service-uuid-1',
-      appointmentDate: '2026-07-06',
+      appointmentDate: FUTURE_DATE,
       startTime: '08:30',
       endTime: '09:00',
       notes: 'Đau bụng',

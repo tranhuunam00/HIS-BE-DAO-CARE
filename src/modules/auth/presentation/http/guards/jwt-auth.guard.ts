@@ -35,6 +35,8 @@ export class JwtAuthGuard implements CanActivate {
 
       (request as any).user = {
         ...payload,
+        // Luôn dùng vai trò hiện tại trong DB (token có thể giữ vai trò cũ)
+        roleId: user.roleId,
         defaultBranchId: user.defaultBranchId,
         branchScopeMode: user.branchScopeMode,
         roleName: user.role?.name ?? null,
@@ -49,7 +51,7 @@ export class JwtAuthGuard implements CanActivate {
     return true;
   }
 
-  private extractTokenFromHeader(request: Request): string | undefined {
+  protected extractTokenFromHeader(request: Request): string | undefined {
     const [type, token] = request.headers.authorization?.split(' ') ?? [];
     return type === 'Bearer' ? token : undefined;
   }

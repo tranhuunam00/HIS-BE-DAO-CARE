@@ -1,3 +1,5 @@
+import { nextSequenceCode, todayIsoDate, toShortDate } from '../../../../common/database/sequence.helpers';
+import { CODE_PREFIX } from '../../../../common/constants/workflow.constants';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -52,9 +54,7 @@ export class PaymentRepository implements IPaymentRepository {
   }
 
   async generatePaymentCode(): Promise<string> {
-    const count = await this.ormRepository.count();
-    const today = new Date().toISOString().split('T')[0].replace(/-/g, '').slice(2);
-    const nextSeq = (count + 1).toString().padStart(4, '0');
-    return `PAY${today}-${nextSeq}`;
+    const prefix = `${CODE_PREFIX.PAYMENT}${toShortDate(todayIsoDate())}-`;
+    return await nextSequenceCode(this.ormRepository.manager, PaymentOrmEntity, 'paymentCode', prefix);
   }
 }

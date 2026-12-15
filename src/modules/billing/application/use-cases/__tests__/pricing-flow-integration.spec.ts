@@ -1,3 +1,5 @@
+import { OrderOrmEntity } from '../../../infrastructure/database/order.entity';
+import { DataSource } from 'typeorm';
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -186,7 +188,7 @@ describe('Pricing History and Billing Flow Integration Test', () => {
     };
 
     // Mock Payment Repo
-    const mockPaymentRepo = {
+    const mockPaymentRepo: any = {
       generatePaymentCode: jest.fn(async () => 'PAY-2026-9999'),
       save: jest.fn(async (payment: any) => {
         paymentDb = {
@@ -200,6 +202,41 @@ describe('Pricing History and Billing Flow Integration Test', () => {
       }),
     };
 
+    mockPaymentRepo.findById = jest.fn(async () => paymentDb);
+
+    // Transaction mock cho CreatePaymentUseCase (khóa đơn + cập nhật trong 1 transaction)
+    const mockManager = {
+      query: jest.fn(async () => [{ max: 0 }]),
+      getRepository: jest.fn(() => ({
+        metadata: {
+          tablePath: 'his.payments',
+          findColumnWithPropertyName: () => ({ databaseName: 'payment_code' }),
+        },
+      })),
+      findOne: jest.fn(async (entity: unknown, options: any) =>
+        entity === OrderOrmEntity && options.where.id === orderDb.id ? orderDb : null,
+      ),
+      find: jest.fn(async (entity: unknown, options: any) =>
+        entity === OrderItemOrmEntity ? orderItemsDb.filter((item) => item.orderId === options.where.orderId) : [],
+      ),
+      create: jest.fn((_entity: unknown, data: any) => data),
+      save: jest.fn(async (data: any) => mockPaymentRepo.save(data)),
+      update: jest.fn(async (entity: unknown, criteria: any, patch: any) => {
+        if (entity === OrderOrmEntity) {
+          orderDb = { ...orderDb, ...patch } as Order;
+        }
+        if (entity === OrderItemOrmEntity) {
+          orderItemsDb = orderItemsDb.map((item) =>
+            item.orderId === criteria.orderId && !item.isPaid && item.status !== ORDER_ITEM_STATUS.CANCELLED
+              ? Object.assign(Object.create(Object.getPrototypeOf(item)), item, { isPaid: patch.isPaid })
+              : item,
+          );
+        }
+        return { affected: 1 };
+      }),
+    };
+    const mockDataSource = { transaction: jest.fn(async (cb: any) => cb(mockManager)) };
+
     // Nest Test Module compilation
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -207,6 +244,7 @@ describe('Pricing History and Billing Flow Integration Test', () => {
         AddOrderItemUseCase,
         DeleteOrderItemUseCase,
         CreatePaymentUseCase,
+        { provide: DataSource, useValue: mockDataSource },
         {
           provide: ISpecialtyRepositoryToken,
           useValue: mockSpecialtyRepo,

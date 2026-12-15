@@ -1,11 +1,13 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body, Query, UseGuards, Req } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Param, Body, Query, UseGuards, Req, ForbiddenException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { DataSource } from 'typeorm';
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../../../auth/presentation/http/guards/permissions.guard';
 import { RequirePermissions } from '../../../../auth/presentation/http/decorators/require-permissions.decorator';
+import { PERMISSIONS } from '../../../../../common/constants/permission.constants';
+import { FEATURE_FLAGS, FEATURE_DISABLED_MESSAGES } from '../../../../../common/constants/feature-flags.constants';
 import { ListOrdersUseCase } from '../../../application/use-cases/list-orders.use-case';
-import { GetOrderByVisitUseCase } from '../../../application/use-cases/get-order-by-visit.use-case';
+import { GetOrderByVisitUseCase, EnsureOrderForVisitUseCase } from '../../../application/use-cases/get-order-by-visit.use-case';
 import { AddOrderItemUseCase } from '../../../application/use-cases/add-order-item.use-case';
 import { UpdateOrderItemUseCase } from '../../../application/use-cases/update-order-item.use-case';
 import { DeleteOrderItemUseCase } from '../../../application/use-cases/delete-order-item.use-case';
@@ -23,6 +25,7 @@ export class OrderController {
   constructor(
     private readonly listOrdersUseCase: ListOrdersUseCase,
     private readonly getOrderByVisitUseCase: GetOrderByVisitUseCase,
+    private readonly ensureOrderForVisitUseCase: EnsureOrderForVisitUseCase,
     private readonly addOrderItemUseCase: AddOrderItemUseCase,
     private readonly updateOrderItemUseCase: UpdateOrderItemUseCase,
     private readonly deleteOrderItemUseCase: DeleteOrderItemUseCase,
@@ -32,7 +35,7 @@ export class OrderController {
   ) {}
 
   @Get()
-  @RequirePermissions('org:read')
+  @RequirePermissions(PERMISSIONS.ORDER_READ)
   @ApiOperation({ summary: 'Lấy danh sách đơn dịch vụ' })
   @ApiQuery({ name: 'status', required: false, description: 'Lọc theo trạng thái' })
   @ApiQuery({ name: 'search', required: false, description: 'Tìm theo mã đơn, mã lượt khám, tên, sđt bệnh nhân' })
@@ -45,15 +48,26 @@ export class OrderController {
   }
 
   @Get('by-visit/:visitId')
-  @RequirePermissions('org:read')
-  @ApiOperation({ summary: 'Lấy hoặc tạo đơn dịch vụ của lượt khám' })
+  @RequirePermissions(PERMISSIONS.ORDER_READ)
+  @ApiOperation({ summary: 'Lấy đơn dịch vụ của lượt khám (chỉ đọc, đơn được tạo lúc check-in)' })
   @ApiResponse({ status: 200, type: OrderResponseDto })
+  @ApiResponse({ status: 404, description: 'Lượt khám chưa có đơn — gọi POST /orders/by-visit/:visitId' })
   async getByVisit(@Param('visitId') visitId: string): Promise<OrderResponseDto> {
     return await this.getOrderByVisitUseCase.execute(visitId);
   }
 
+  @Post('by-visit/:visitId')
+  @RequirePermissions(PERMISSIONS.ORDER_WRITE)
+  @ApiOperation({ summary: 'Đảm bảo lượt khám có đơn dịch vụ (idempotent, dùng cho lượt khám cũ)' })
+  @ApiResponse({ status: 201, type: OrderResponseDto })
+  @ApiResponse({ status: 404, description: 'Không tìm thấy lượt khám' })
+  @ApiResponse({ status: 409, description: 'Lượt khám đã kết thúc/hủy' })
+  async ensureByVisit(@Param('visitId') visitId: string): Promise<OrderResponseDto> {
+    return await this.ensureOrderForVisitUseCase.execute(visitId);
+  }
+
   @Post(':id/items')
-  @RequirePermissions('org:write')
+  @RequirePermissions(PERMISSIONS.ORDER_WRITE)
   @ApiOperation({ summary: 'Thêm dịch vụ vào đơn' })
   @ApiResponse({ status: 201, type: OrderResponseDto })
   async addItem(
@@ -81,7 +95,7 @@ export class OrderController {
   }
 
   @Patch(':id/items/:itemId')
-  @RequirePermissions('org:write')
+  @RequirePermissions(PERMISSIONS.ORDER_WRITE)
   @ApiOperation({ summary: 'Cập nhật trạng thái item dịch vụ' })
   @ApiResponse({ status: 200, type: OrderResponseDto })
   async updateItem(
@@ -119,7 +133,7 @@ export class OrderController {
   }
 
   @Delete(':id/items/:itemId')
-  @RequirePermissions('org:write')
+  @RequirePermissions(PERMISSIONS.ORDER_WRITE)
   @ApiOperation({ summary: 'Xóa item dịch vụ chưa thực hiện' })
   @ApiResponse({ status: 200, type: OrderResponseDto })
   async deleteItem(
@@ -156,14 +170,22 @@ export class OrderController {
   }
 
   @Post(':id/refund')
-  @RequirePermissions('org:write')
-  @ApiOperation({ summary: 'Hoàn trả & Hủy dịch vụ trong hóa đơn đã thanh toán' })
+  @RequirePermissions(PERMISSIONS.ORDER_REFUND)
+  @ApiOperation({
+    summary: '[TẠM TẮT] Hoàn trả & Hủy dịch vụ trong hóa đơn đã thanh toán',
+    description: 'Chức năng đang tắt qua FEATURE_FLAGS.REFUND_ENABLED, luôn trả 403.',
+    deprecated: true,
+  })
   @ApiResponse({ status: 200, type: OrderResponseDto })
+  @ApiResponse({ status: 403, description: 'Chức năng hoàn tiền tạm thời bị tắt' })
   async refund(
     @Param('id') id: string,
     @Body() dto: RefundOrderDto,
     @Req() req: any,
   ): Promise<OrderResponseDto> {
+    if (!FEATURE_FLAGS.REFUND_ENABLED) {
+      throw new ForbiddenException(FEATURE_DISABLED_MESSAGES.REFUND);
+    }
     const result = await this.refundOrderUseCase.execute(id, dto);
 
     const refundedServices = result.items
@@ -178,8 +200,8 @@ export class OrderController {
       userId: user?.sub,
       userName: user?.staffName || user?.username || user?.email,
       userRole: user?.roleName || 'N/A',
-      action: 'REFUND_SERVICE',
-      module: 'BILLING',
+      action: AUDIT_LOG_ACTION.REFUND_SERVICE,
+      module: AUDIT_LOG_MODULE.BILLING,
       description: `Hoàn tiền/hủy dịch vụ [${refundedServices}] của bệnh nhân "${patientName}" (Mã LK: ${visitCode}), Mã đơn: ${result.orderCode}`,
       ipAddress: req.ip,
     });

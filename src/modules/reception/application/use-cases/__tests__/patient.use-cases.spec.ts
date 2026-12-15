@@ -40,6 +40,7 @@ describe('PatientUseCases', () => {
       save: jest.fn(),
       delete: jest.fn(),
       countAll: jest.fn(),
+      nextCode: jest.fn().mockResolvedValue('BN-2026-0001'),
     } as any;
 
     mockDataSource = {
@@ -86,6 +87,8 @@ describe('PatientUseCases', () => {
       expect(mockPatientRepository.findByPhone).toHaveBeenCalledWith(createDto.phone);
       expect(mockPatientRepository.findByCccd).toHaveBeenCalledWith(createDto.cccd);
       expect(mockPatientRepository.save).toHaveBeenCalled();
+      // Mã bệnh nhân sinh theo năm hiện tại, không còn cố định 2026 / đếm bản ghi
+      expect(mockPatientRepository.nextCode).toHaveBeenCalledWith(`BN-${new Date().getFullYear()}-`);
     });
 
     it('should throw ConflictException if phone is already registered', async () => {
@@ -170,6 +173,61 @@ describe('PatientUseCases', () => {
       expect(result.phone).toBe(mockPatient.phone);
       expect(result.cccd).toBe(mockPatient.cccd);
       expect(mockPatientRepository.findByPhone).not.toHaveBeenCalled();
+      expect(mockPatientRepository.findByCccd).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('CCCD normalization and uniqueness', () => {
+    it('normalizes spaces in CCCD before the uniqueness check on create', async () => {
+      mockPatientRepository.findByPhone.mockResolvedValue(null);
+      mockPatientRepository.findByCccd.mockResolvedValue(null);
+      mockPatientRepository.save.mockImplementation(async (data) => ({ ...mockPatient, ...data }) as any);
+
+      await createPatientUseCase.execute({
+        fullName: 'Nguyen Van A',
+        dob: '1995-01-01',
+        gender: 'MALE',
+        phone: '0901111222',
+        cccd: ' 001 095 000 123 ',
+      } as any);
+
+      expect(mockPatientRepository.findByCccd).toHaveBeenCalledWith('001095000123');
+      expect(mockPatientRepository.save).toHaveBeenCalledWith(expect.objectContaining({ cccd: '001095000123' }));
+    });
+
+    it('stores an empty CCCD as null so it never collides', async () => {
+      mockPatientRepository.findByPhone.mockResolvedValue(null);
+      mockPatientRepository.save.mockImplementation(async (data) => ({ ...mockPatient, ...data }) as any);
+
+      await createPatientUseCase.execute({
+        fullName: 'Nguyen Van B',
+        dob: '1995-01-01',
+        gender: 'MALE',
+        phone: '0901111333',
+        cccd: '   ',
+      } as any);
+
+      expect(mockPatientRepository.findByCccd).not.toHaveBeenCalled();
+      expect(mockPatientRepository.save).toHaveBeenCalledWith(expect.objectContaining({ cccd: null }));
+    });
+
+    it('rejects an update whose normalized CCCD belongs to another patient', async () => {
+      mockPatientRepository.findById.mockResolvedValue(mockPatient);
+      mockPatientRepository.findByCccd.mockResolvedValue({ ...mockPatient, id: 'other-patient' } as any);
+
+      await expect(
+        updatePatientUseCase.execute('patient-uuid-1', { cccd: '999 888 777 666' } as any),
+      ).rejects.toThrow(ConflictException);
+      expect(mockPatientRepository.findByCccd).toHaveBeenCalledWith('999888777666');
+      expect(mockPatientRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('does not re-check CCCD when only the formatting changed', async () => {
+      mockPatientRepository.findById.mockResolvedValue(mockPatient);
+      mockPatientRepository.save.mockImplementation(async (data) => data as any);
+
+      await updatePatientUseCase.execute('patient-uuid-1', { cccd: ` ${mockPatient.cccd} ` } as any);
+
       expect(mockPatientRepository.findByCccd).not.toHaveBeenCalled();
     });
   });

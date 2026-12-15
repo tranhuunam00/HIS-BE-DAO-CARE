@@ -9,4 +9,6 @@ export interface IPatientRepository {
   save(patient: Omit<Patient, 'id'> & { id?: string }): Promise<Patient>;
   delete(id: string): Promise<void>;
   countAll(): Promise<number>;
+  /** Mã kế tiếp theo tiền tố, vd BN-2026- => BN-2026-0042 */
+  nextCode(prefix: string): Promise<string>;
 }

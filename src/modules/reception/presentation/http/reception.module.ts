@@ -20,6 +20,7 @@ import { IPatientVisitRepositoryToken, ListPatientVisitsUseCase, GetPatientVisit
 
 import { RoomOrmEntity } from '../../../org/infrastructure/database/room.entity';
 import { BillingModule } from '../../../billing/presentation/http/billing.module';
+import { PatientAccessService } from '../../infrastructure/services/patient-access.service';
 
 @Module({
   imports: [
@@ -71,6 +72,7 @@ import { BillingModule } from '../../../billing/presentation/http/billing.module
     ConfirmResultsWaitUseCase,
     AcceptPatientUseCase,
     CompletePatientUseCase,
+    PatientAccessService,
   ],
   exports: [
     IPatientRepositoryToken,

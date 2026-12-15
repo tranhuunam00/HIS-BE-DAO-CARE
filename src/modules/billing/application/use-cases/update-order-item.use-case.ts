@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { IOrderRepository } from '../../domain/repositories/order.repository.interface';
@@ -7,7 +7,17 @@ import { UpdateOrderItemDto, OrderResponseDto } from '../dtos/order.dto';
 import {
   ORDER_ITEM_STATUS,
   PATIENT_VISIT_STATUS,
+  VISIT_TERMINAL_STATUSES,
 } from '../../../../common/constants/workflow.constants';
+import { isItemFinished, sumActiveItems } from '../../../../common/domain/visit-status.policy';
+
+export const ORDER_ITEM_MESSAGES = {
+  CANCELLED_LOCKED: 'Dịch vụ đã hủy, không thể cập nhật.',
+  UNPAID_CANNOT_PERFORM: 'Dịch vụ chưa thanh toán, chưa thể thực hiện hoặc trả kết quả.',
+} as const;
+
+/** Trạng thái chỉ được đặt khi dịch vụ đã thu tiền. */
+const PAID_ONLY_STATUSES: readonly string[] = [ORDER_ITEM_STATUS.IN_PROGRESS, ORDER_ITEM_STATUS.COMPLETED];
 
 export const IOrderRepositoryToken = 'IOrderRepository';
 
@@ -31,6 +41,13 @@ export class UpdateOrderItemUseCase {
       throw new NotFoundException(`OrderItem with ID ${itemId} not found`);
     }
 
+    if (item.status === ORDER_ITEM_STATUS.CANCELLED) {
+      throw new BadRequestException(ORDER_ITEM_MESSAGES.CANCELLED_LOCKED);
+    }
+    if (PAID_ONLY_STATUSES.includes(dto.status) && !item.isPaid) {
+      throw new BadRequestException(ORDER_ITEM_MESSAGES.UNPAID_CANNOT_PERFORM);
+    }
+
     // Save updated status
     await this.orderRepository.saveItem({
       ...item,
@@ -40,15 +57,21 @@ export class UpdateOrderItemUseCase {
       performedById: dto.performedById !== undefined ? dto.performedById : item.performedById,
     });
 
-    const savedOrder = await this.orderRepository.findById(orderId);
+    let savedOrder = await this.orderRepository.findById(orderId);
+
+    // Hủy dịch vụ làm thay đổi tổng tiền
+    if (savedOrder && dto.status === ORDER_ITEM_STATUS.CANCELLED) {
+      savedOrder = await this.orderRepository.save({
+        ...savedOrder,
+        totalAmount: sumActiveItems(savedOrder.items ?? []),
+      });
+    }
 
     // Update patient visit status
     if (savedOrder && savedOrder.items) {
-      const allCompleted = savedOrder.items.length > 0 && savedOrder.items.every(
-        (i) => (i.status === ORDER_ITEM_STATUS.COMPLETED && i.resultStatus !== 'PENDING') || i.status === ORDER_ITEM_STATUS.CANCELLED,
-      );
+      const allCompleted = savedOrder.items.length > 0 && savedOrder.items.every(isItemFinished);
       const visit = await this.visitRepository.findOne({ where: { id: savedOrder.visitId } });
-      if (visit) {
+      if (visit && !VISIT_TERMINAL_STATUSES.includes(visit.status)) {
         if (allCompleted) {
           if (visit.status !== PATIENT_VISIT_STATUS.ALL_SERVICES_DONE) {
             visit.status = PATIENT_VISIT_STATUS.ALL_SERVICES_DONE;

@@ -7,7 +7,9 @@ import { OrderResponseDto } from '../dtos/order.dto';
 import {
   ORDER_ITEM_STATUS,
   PATIENT_VISIT_STATUS,
+  VISIT_TERMINAL_STATUSES,
 } from '../../../../common/constants/workflow.constants';
+import { isItemFinished, sumActiveItems } from '../../../../common/domain/visit-status.policy';
 
 export const IOrderRepositoryToken = 'IOrderRepository';
 
@@ -48,7 +50,7 @@ export class DeleteOrderItemUseCase {
       throw new NotFoundException(`Failed to retrieve updated order`);
     }
 
-    const totalAmount = updatedOrder.items?.reduce((sum, i) => sum + (i.price * i.quantity), 0) || 0;
+    const totalAmount = sumActiveItems(updatedOrder.items ?? []);
 
     const savedOrder = await this.orderRepository.save({
       ...updatedOrder,
@@ -57,11 +59,9 @@ export class DeleteOrderItemUseCase {
 
     // Update patient visit status
     if (savedOrder && savedOrder.items) {
-      const allCompleted = savedOrder.items.length > 0 && savedOrder.items.every(
-        (i) => (i.status === ORDER_ITEM_STATUS.COMPLETED && i.resultStatus !== 'PENDING') || i.status === ORDER_ITEM_STATUS.CANCELLED,
-      );
+      const allCompleted = savedOrder.items.length > 0 && savedOrder.items.every(isItemFinished);
       const visit = await this.visitRepository.findOne({ where: { id: savedOrder.visitId } });
-      if (visit) {
+      if (visit && !VISIT_TERMINAL_STATUSES.includes(visit.status)) {
         if (allCompleted) {
           if (visit.status !== PATIENT_VISIT_STATUS.ALL_SERVICES_DONE) {
             visit.status = PATIENT_VISIT_STATUS.ALL_SERVICES_DONE;

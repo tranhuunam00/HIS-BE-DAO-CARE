@@ -99,6 +99,19 @@ export class CreateStaffDto {
   @IsOptional()
   @IsUUID()
   roleId?: string;
+
+  @ApiProperty({
+    required: false,
+    description: 'Chi nhánh công tác chính. Nếu có, tạo luôn phân công chính (primary) tại chi nhánh này.',
+  })
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
+
+  @ApiProperty({ required: false, description: 'Chuyên khoa của phân công chính (chỉ dùng cùng branchId)' })
+  @IsOptional()
+  @IsUUID()
+  specialtyId?: string;
 }
 
 export class UpdateStaffDto {

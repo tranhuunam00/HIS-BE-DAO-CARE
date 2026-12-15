@@ -73,6 +73,8 @@ export const STAFF_TITLE = {
   NURSE: 'NURSE',
   TECHNICIAN: 'TECHNICIAN',
   RECEPTIONIST: 'RECEPTIONIST',
+  /** Kế toán / thu ngân (vai trò đăng nhập ACCOUNTANT) */
+  ACCOUNTANT: 'ACCOUNTANT',
   ADMINISTRATOR: 'ADMINISTRATOR',
   OTHER: 'OTHER',
 } as const;
@@ -164,3 +166,51 @@ export type FormTemplateType =
   (typeof FORM_TEMPLATE_TYPE)[keyof typeof FORM_TEMPLATE_TYPE];
 export type FormTemplateCategory =
   (typeof FORM_TEMPLATE_CATEGORY)[keyof typeof FORM_TEMPLATE_CATEGORY];
+
+/** Tiền tố mã chứng từ: <PREFIX><yymmdd>-<seq> (bệnh nhân: BN-<yyyy>-<seq>) */
+export const CODE_PREFIX = {
+  VISIT: 'LK',
+  ORDER: 'ORD',
+  PAYMENT: 'PAY',
+  APPOINTMENT: 'LH',
+  PATIENT: 'BN',
+} as const;
+
+export const CODE_SEQUENCE_PAD = 4;
+
+/** Phòng điều phối/tiếp đón nhận bệnh nhân sau khám lâm sàng (khi còn dịch vụ cận lâm sàng). */
+export const COORDINATION_ROOM = {
+  CODE: 'PK105',
+  NAME_KEYWORDS: ['Tiếp Đón', 'Lễ Tân', 'Điều phối'],
+} as const;
+
+/** Mã số thứ tự theo mức ưu tiên: E001 / P001 / W001 */
+export const QUEUE_CODE_PREFIX = {
+  EMERGENCY: 'E',
+  PRIORITY: 'P',
+  REGULAR: 'W',
+} as const;
+
+/** Trạng thái kết thúc: không được chuyển phòng / tiếp nhận nữa. */
+export const VISIT_TERMINAL_STATUSES: readonly string[] = [
+  PATIENT_VISIT_STATUS.COMPLETED,
+  PATIENT_VISIT_STATUS.CANCELLED,
+];
+
+/** Trạng thái đích hợp lệ khi điều phối/chuyển phòng (PATCH /visits/:id/transfer). */
+export const VISIT_TRANSFER_TARGET_STATUSES: readonly string[] = [
+  PATIENT_VISIT_STATUS.WAITING_CLINICAL_EXAM,
+  PATIENT_VISIT_STATUS.WAITING_SERVICE,
+  PATIENT_VISIT_STATUS.WAITING_CONCLUSION,
+];
+
+/** Trạng thái cũ (dữ liệu lịch sử) không còn được sinh ra; được phép điều phối lại. */
+export const LEGACY_VISIT_STATUSES = {
+  IN_ROOM: 'IN_ROOM',
+} as const;
+
+/** Lịch hẹn còn hiệu lực để check-in / chỉnh sửa. */
+export const APPOINTMENT_ACTIVE_STATUSES: readonly string[] = [
+  APPOINTMENT_STATUS.BOOKED,
+  APPOINTMENT_STATUS.CONFIRMED,
+];

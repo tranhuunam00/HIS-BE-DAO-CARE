@@ -48,7 +48,7 @@ export class RefundOrderUseCase {
         }
         if (item.status === ORDER_ITEM_STATUS.IN_PROGRESS) {
           throw new BadRequestException(
-            `KhÃ´ng thá»ƒ hoÃ n tiá»n dá»‹ch vá»¥ ${item.service?.name || ''} do Ä‘ang thá»±c hiá»‡n`,
+            `Không thể hoàn tiền dịch vụ ${item.service?.name || ''} do đang thực hiện`,
           );
         }
         if (item.status === ORDER_ITEM_STATUS.CANCELLED) {

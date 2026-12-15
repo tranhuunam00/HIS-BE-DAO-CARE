@@ -9,8 +9,21 @@ import { CreatePatientDto, UpdatePatientDto, PatientResponseDto } from '../dtos/
 import { UserOrmEntity } from '../../../auth/infrastructure/database/user.entity';
 import { RoleOrmEntity } from '../../../auth/infrastructure/database/role.entity';
 import { PASSWORD_HASH_ROUNDS, PATIENT_ROLE_NAME, BranchScopeMode } from '../../../auth/domain/constants/auth.constants';
+import { CODE_PREFIX } from '../../../../common/constants/workflow.constants';
+import { retryOnUniqueViolation } from '../../../../common/database/sequence.helpers';
 
 export const IPatientRepositoryToken = 'IPatientRepository';
+
+/** Chuẩn hóa CCCD: bỏ khoảng trắng; chuỗi rỗng => null. */
+export function normalizeCccd(cccd?: string | null): string | null {
+  const value = (cccd ?? '').replace(/\s+/g, '');
+  return value.length > 0 ? value : null;
+}
+
+/** Tiền tố mã bệnh nhân theo năm, vd "BN-2026-" */
+export function patientCodePrefix(now: Date = new Date()): string {
+  return `${CODE_PREFIX.PATIENT}-${now.getFullYear()}-`;
+}
 
 export async function findPatientUser(
   patient: Patient | PatientOrmEntity,
@@ -147,8 +160,9 @@ export class CreatePatientUseCase {
       throw new ConflictException('Số điện thoại bệnh nhân đã tồn tại trong hệ thống');
     }
 
-    if (dto.cccd) {
-      const existingCccd = await this.repository.findByCccd(dto.cccd);
+    const cccd = normalizeCccd(dto.cccd);
+    if (cccd) {
+      const existingCccd = await this.repository.findByCccd(cccd);
       if (existingCccd) {
         throw new ConflictException('Số CCCD bệnh nhân đã tồn tại trong hệ thống');
       }
@@ -163,32 +177,29 @@ export class CreatePatientUseCase {
       }
     }
 
-    if (dto.email) {
+    // Chỉ kiểm trùng email tài khoản khi hồ sơ này sẽ được cấp tài khoản đăng nhập
+    if (dto.email && (dto.username || dto.password)) {
       const existingEmail = await userRepository.findOneBy({ email: dto.email.trim().toLowerCase() });
       if (existingEmail) {
         throw new ConflictException('Email này đã được sử dụng bởi tài khoản khác');
       }
     }
 
-    // Auto-generate patient code
-    const count = await this.repository.countAll();
-    const nextSeq = (count + 1).toString().padStart(4, '0');
-    const patientCode = `BN-2026-${nextSeq}`;
-
-    const newPatient = await this.repository.save({
-      patientCode,
+    // Mã bệnh nhân theo năm, sinh lại nếu trùng do tạo đồng thời
+    const newPatient = await retryOnUniqueViolation(async () => this.repository.save({
+      patientCode: await this.repository.nextCode(patientCodePrefix()),
       fullName: dto.fullName,
       dob: dto.dob,
       gender: dto.gender,
       phone: dto.phone,
       email: dto.email || null,
       address: dto.address || null,
-      cccd: dto.cccd || null,
+      cccd,
       guardianName: dto.guardianName || null,
       guardianPhone: dto.guardianPhone || null,
       guardianRelation: dto.guardianRelation || null,
       avatarUrl: dto.avatarUrl || null,
-    });
+    }));
 
     await ensurePatientUser(newPatient, this.dataSource, dto.username, dto.password);
 
@@ -217,7 +228,11 @@ export class UpdatePatientUseCase {
       }
     }
 
-    if (dto.cccd && dto.cccd !== patient.cccd) {
+    if (dto.cccd !== undefined) {
+      // null => xóa CCCD; giữ nguyên kiểu chuỗi cho phần còn lại
+      (dto as { cccd?: string | null }).cccd = normalizeCccd(dto.cccd);
+    }
+    if (dto.cccd && dto.cccd !== normalizeCccd(patient.cccd)) {
       const existingCccd = await this.repository.findByCccd(dto.cccd);
       if (existingCccd) {
         throw new ConflictException('Số CCCD này đã được sử dụng bởi bệnh nhân khác');

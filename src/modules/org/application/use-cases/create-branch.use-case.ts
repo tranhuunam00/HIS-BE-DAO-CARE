@@ -6,6 +6,14 @@ import type { IOrganizationRepository } from '../../domain/repositories/organiza
 import { CreateBranchDto, BranchResponseDto } from '../dtos/branch.dto';
 import { Branch } from '../../domain/entities/branch.model';
 import * as crypto from 'crypto';
+import { DataSource } from 'typeorm';
+import { ScopedPermissionOrmEntity } from '../../../auth/infrastructure/database/scoped-permission.entity';
+import { RoleOrmEntity } from '../../../auth/infrastructure/database/role.entity';
+import { AUTH_ROLE_NAME } from '../../../auth/domain/constants/auth.constants';
+import { FEATURE_FLAGS } from '../../../../common/constants/feature-flags.constants';
+
+/** Tiền tố tên cột quyền chi tiết theo chi nhánh (canView, canCheckIn, ...). */
+const SCOPED_FLAG_PREFIX = 'can';
 
 @Injectable()
 export class CreateBranchUseCase {
@@ -13,8 +21,43 @@ export class CreateBranchUseCase {
     @Inject(IBranchRepositoryToken)
     private readonly branchRepository: IBranchRepository,
     @Inject(IOrganizationRepositoryToken)
-    private readonly orgRepository: IOrganizationRepository
+    private readonly orgRepository: IOrganizationRepository,
+    private readonly dataSource: DataSource,
   ) {}
+
+  /**
+   * Chi nhánh mới mặc định chưa có quyền theo phạm vi nào => ADMIN bị khóa các thao tác nghiệp vụ.
+   * Sao chép bộ quyền ADMIN của một chi nhánh có sẵn (cũ nhất); nếu chưa có thì bật toàn bộ quyền
+   * (trừ hoàn tiền khi tính năng đang tắt).
+   */
+  private async grantAdminScopedPermissions(branchId: string): Promise<void> {
+    const adminRole = await this.dataSource.getRepository(RoleOrmEntity).findOneBy({ name: AUTH_ROLE_NAME.ADMIN });
+    if (!adminRole) return;
+
+    const scopedRepository = this.dataSource.getRepository(ScopedPermissionOrmEntity);
+    const existing = await scopedRepository.findOneBy({ roleId: adminRole.id, branchId });
+    if (existing) return;
+
+    const template = await scopedRepository.findOne({
+      where: { roleId: adminRole.id },
+      order: { createdAt: 'ASC' },
+    });
+
+    const flagColumns = scopedRepository.metadata.columns
+      .map((column) => column.propertyName)
+      .filter((name) => name.startsWith(SCOPED_FLAG_PREFIX));
+    const flags: Record<string, boolean> = {};
+    for (const flag of flagColumns) {
+      flags[flag] = template ? Boolean((template as unknown as Record<string, unknown>)[flag]) : true;
+    }
+    if (!template) {
+      flags.canRefundPayment = FEATURE_FLAGS.REFUND_ENABLED;
+    }
+
+    await scopedRepository.save(
+      scopedRepository.create({ ...flags, roleId: adminRole.id, userId: null, branchId }),
+    );
+  }
 
   async execute(dto: CreateBranchDto): Promise<BranchResponseDto> {
     const org = await this.orgRepository.findDefault();
@@ -50,6 +93,7 @@ export class CreateBranchUseCase {
     );
 
     const saved = await this.branchRepository.save(branch);
+    await this.grantAdminScopedPermissions(saved.id);
     return {
       id: saved.id,
       organizationId: saved.organizationId,

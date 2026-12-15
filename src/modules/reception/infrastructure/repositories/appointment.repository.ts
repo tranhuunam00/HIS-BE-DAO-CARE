@@ -1,3 +1,4 @@
+import { nextSequenceCode } from '../../../../common/database/sequence.helpers';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -38,13 +39,16 @@ export class AppointmentRepository implements IAppointmentRepository {
     );
   }
 
-  async findAll(filters: { branchId?: string; doctorId?: string; date?: string; status?: string; phone?: string; startDate?: string; endDate?: string }): Promise<Appointment[]> {
+  async findAll(filters: { patientId?: string; branchId?: string; doctorId?: string; date?: string; status?: string; phone?: string; startDate?: string; endDate?: string }): Promise<Appointment[]> {
     const query = this.ormRepository.createQueryBuilder('appointment')
       .leftJoinAndSelect('appointment.patient', 'patient')
       .leftJoinAndSelect('appointment.doctor', 'doctor')
       .leftJoinAndSelect('appointment.room', 'room')
       .leftJoinAndSelect('appointment.service', 'service');
 
+    if (filters.patientId) {
+      query.andWhere('appointment.patientId = :patientId', { patientId: filters.patientId });
+    }
     if (filters.branchId) {
       query.andWhere('appointment.branchId = :branchId', { branchId: filters.branchId });
     }
@@ -117,5 +121,9 @@ export class AppointmentRepository implements IAppointmentRepository {
       order: { startTime: 'ASC' },
     });
     return entities.map(this.mapToDomain);
+  }
+
+  async nextCode(prefix: string): Promise<string> {
+    return await nextSequenceCode(this.ormRepository.manager, AppointmentOrmEntity, 'appointmentCode', prefix);
   }
 }

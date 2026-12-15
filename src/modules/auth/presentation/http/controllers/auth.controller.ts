@@ -13,6 +13,7 @@ import { TokenResponseDto } from '../../../application/dtos/token-response.dto';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { JwtRefreshGuard } from '../guards/jwt-refresh.guard';
 import type { Request } from 'express';
+import { ThrottlerGuard } from '@nestjs/throttler';
 
 @ApiTags('Auth & Security')
 @Controller('auth')
@@ -27,6 +28,8 @@ export class AuthController {
   ) {}
 
   @Post('register')
+  @UseGuards(ThrottlerGuard)
+  @ApiResponse({ status: 429, description: 'Gửi quá nhiều yêu cầu' })
   @ApiOperation({ summary: 'Đăng ký tài khoản nhân viên mới' })
   @ApiResponse({ status: 201, description: 'Tài khoản đã được tạo thành công' })
   @ApiResponse({ status: 400, description: 'Dữ liệu đầu vào không hợp lệ' })
@@ -41,6 +44,8 @@ export class AuthController {
   }
 
   @Post('login')
+  @UseGuards(ThrottlerGuard)
+  @ApiResponse({ status: 429, description: 'Gửi quá nhiều yêu cầu' })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Đăng nhập vào hệ thống' })
   @ApiResponse({ status: 200, type: TokenResponseDto, description: 'Đăng nhập thành công và nhận tokens' })
@@ -54,6 +59,8 @@ export class AuthController {
   }
 
   @Post('google')
+  @UseGuards(ThrottlerGuard)
+  @ApiResponse({ status: 429, description: 'Gửi quá nhiều yêu cầu' })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Dang nhap bang Google va tu dong tao ho so benh nhan' })
   @ApiResponse({ status: 200, type: GoogleLoginResponseDto, description: 'Dang nhap Google thanh cong' })
