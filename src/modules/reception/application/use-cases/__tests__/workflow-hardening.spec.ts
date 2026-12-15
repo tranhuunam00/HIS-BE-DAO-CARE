@@ -3,6 +3,7 @@ import {
   CheckInUseCase,
   CompletePatientUseCase,
   TransferRoomUseCase,
+  UpdateVitalSignsUseCase,
   mapVisitToDto,
 } from '../patient-visit.use-cases';
 import {
@@ -247,6 +248,18 @@ describe('Reception workflow hardening', () => {
         status: PATIENT_VISIT_STATUS.WAITING_SERVICE,
       } as any);
       expect(result.status).toBe(PATIENT_VISIT_STATUS.WAITING_SERVICE);
+    });
+  });
+
+  describe('UpdateVitalSignsUseCase', () => {
+    it('rejects mutating vitals once visit is COMPLETED or CANCELLED', async () => {
+      for (const status of [PATIENT_VISIT_STATUS.COMPLETED, PATIENT_VISIT_STATUS.CANCELLED]) {
+        const repo = { findById: jest.fn(async () => visitModel({ status })), save: jest.fn() };
+        await expect(
+          new UpdateVitalSignsUseCase(repo as any).execute('visit-1', { pulse: 80 }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(repo.save).not.toHaveBeenCalled();
+      }
     });
   });
 

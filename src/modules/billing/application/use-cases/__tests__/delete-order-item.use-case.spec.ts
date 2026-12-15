@@ -3,7 +3,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { NotFoundException, BadRequestException } from '@nestjs/common';
 import { DeleteOrderItemUseCase, IOrderRepositoryToken } from '../delete-order-item.use-case';
 import { PatientVisitOrmEntity } from '../../../../reception/infrastructure/database/patient-visit.entity';
-import { ORDER_ITEM_STATUS, PATIENT_VISIT_STATUS } from '../../../../../common/constants/workflow.constants';
+import { ORDER_ITEM_STATUS, ORDER_STATUS, PATIENT_VISIT_STATUS } from '../../../../../common/constants/workflow.constants';
 
 describe('DeleteOrderItemUseCase', () => {
   let deleteOrderItemUseCase: DeleteOrderItemUseCase;
@@ -204,5 +204,39 @@ describe('DeleteOrderItemUseCase', () => {
 
     expect(mockVisitRepository.save).not.toHaveBeenCalled();
     expect(mockVisit.status).not.toBe(PATIENT_VISIT_STATUS.ALL_SERVICES_DONE);
+  });
+
+  it('restores PAID order status and exits PENDING_PAYMENT when the last unpaid item is deleted', async () => {
+    const unpaidItem = {
+      id: 'item-2',
+      orderId: 'order-1',
+      status: ORDER_ITEM_STATUS.PENDING,
+      isPaid: false,
+      price: 50000,
+      quantity: 1,
+    };
+    const paidPendingItem = {
+      id: 'item-1',
+      orderId: 'order-1',
+      status: ORDER_ITEM_STATUS.PENDING,
+      isPaid: true,
+      price: 100000,
+      quantity: 1,
+    };
+
+    mockOrderRepository.findItemById.mockResolvedValue(unpaidItem);
+    mockOrderRepository.findById
+      .mockResolvedValueOnce({ ...mockOrder, status: ORDER_STATUS.PENDING, items: [paidPendingItem, unpaidItem] })
+      .mockResolvedValueOnce({ ...mockOrder, status: ORDER_STATUS.PENDING, items: [paidPendingItem] });
+    mockVisit.status = PATIENT_VISIT_STATUS.PENDING_PAYMENT;
+
+    await deleteOrderItemUseCase.execute('order-1', 'item-2');
+
+    expect(mockOrderRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'order-1', status: ORDER_STATUS.PAID, totalAmount: 100000 }),
+    );
+    expect(mockVisitRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'visit-1', status: PATIENT_VISIT_STATUS.CLINICAL_EXAM_DONE }),
+    );
   });
 });

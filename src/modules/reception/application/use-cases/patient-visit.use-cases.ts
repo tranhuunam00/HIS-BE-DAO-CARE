@@ -26,6 +26,7 @@ import {
   COORDINATION_ROOM,
   ORDER_STATUS,
   QUEUE_CODE_PREFIX,
+  VISIT_TERMINAL_STATUSES,
 } from '../../../../common/constants/workflow.constants';
 import {
   acquireTransactionLock,
@@ -160,7 +161,7 @@ async function validateRoomAndStaffOnDuty(
   roomId?: string,
   doctorId?: string,
 ): Promise<void> {
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayIsoDate();
 
   let isClinicRoom = true;
   if (roomId && roomRepository) {
@@ -335,7 +336,7 @@ export class CheckInUseCase {
       return savedVisit;
     });
 
-    return this.mapToDto(visit as unknown as PatientVisit);
+    return mapVisitToDto(visit as unknown as PatientVisit);
   }
 
   private async checkInAppointment(manager: EntityManager, dto: CheckInDto, today: string): Promise<void> {
@@ -441,13 +442,16 @@ export class UpdateVitalSignsUseCase {
     if (!visit) {
       throw new NotFoundException('Không tìm thấy lượt khám bệnh nhân');
     }
+    if (VISIT_TERMINAL_STATUSES.includes(visit.status)) {
+      throw new BadRequestException(`Lượt khám đã ở trạng thái ${visit.status}, không thể cập nhật sinh hiệu.`);
+    }
 
     const updated = await this.repository.save({
       ...visit,
       ...dto,
     });
 
-    return this.mapToDto(updated);
+    return mapVisitToDto(updated);
   }
 
   private mapToDto(model: PatientVisit): PatientVisitResponseDto {
@@ -691,7 +695,7 @@ export class AcceptPatientUseCase {
       throw new BadRequestException('Không thể xác thực trạng thái check-in của nhân sự');
     }
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayIsoDate();
     const attendance = await this.attendanceRepository.findOne({
       where: {
         staffId: acceptingStaffId,

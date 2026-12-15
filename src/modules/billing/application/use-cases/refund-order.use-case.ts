@@ -6,27 +6,38 @@ import { PaymentOrmEntity } from '../../infrastructure/database/payment.entity';
 import { PatientVisitOrmEntity } from '../../../reception/infrastructure/database/patient-visit.entity';
 import { RefundOrderDto, OrderResponseDto } from '../dtos/order.dto';
 import {
+  CODE_PREFIX,
   ORDER_ITEM_STATUS,
   ORDER_STATUS,
   PATIENT_VISIT_STATUS,
   PAYMENT_STATUS,
 } from '../../../../common/constants/workflow.constants';
+import { nextSequenceCode, todayIsoDate, toShortDate } from '../../../../common/database/sequence.helpers';
 
 @Injectable()
 export class RefundOrderUseCase {
   constructor(private readonly dataSource: DataSource) {}
 
   async execute(orderId: string, dto: RefundOrderDto): Promise<OrderResponseDto> {
+    const requestedIds = Array.from(new Set(dto.itemIds || []));
+    if (requestedIds.length === 0) {
+      throw new BadRequestException('Vui lòng chọn ít nhất một dịch vụ cần hoàn tiền');
+    }
+
     return await this.dataSource.transaction(async (manager) => {
-      // 1. Find the order with items and visit relations
-      const order = await manager.findOne(OrderOrmEntity, {
+      // 1. Lock the order row first so concurrent payment/refund calls serialize cleanly
+      const lockedOrder = await manager.findOne(OrderOrmEntity, {
+        where: { id: orderId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!lockedOrder) {
+        throw new NotFoundException('Không tìm thấy đơn dịch vụ');
+      }
+
+      const order = await manager.findOneOrFail(OrderOrmEntity, {
         where: { id: orderId },
         relations: { visit: true, patient: true, items: { service: true } },
       });
-
-      if (!order) {
-        throw new NotFoundException('Không tìm thấy đơn dịch vụ');
-      }
 
       // 2. Only paid orders can be refunded
       if (order.status !== ORDER_STATUS.PAID) {
@@ -34,8 +45,8 @@ export class RefundOrderUseCase {
       }
 
       // 3. Match items to refund
-      const itemsToRefund = order.items.filter((item) => dto.itemIds.includes(item.id));
-      if (itemsToRefund.length !== dto.itemIds.length) {
+      const itemsToRefund = order.items.filter((item) => requestedIds.includes(item.id));
+      if (itemsToRefund.length !== requestedIds.length) {
         throw new BadRequestException('Một số dịch vụ hoàn tiền không tồn tại trong đơn này');
       }
 
@@ -66,11 +77,13 @@ export class RefundOrderUseCase {
         await manager.save(item);
       }
 
-      // 6. Generate payment code for negative payment trace
-      const paymentCount = await manager.count(PaymentOrmEntity);
-      const today = new Date().toISOString().split('T')[0].replace(/-/g, '').slice(2);
-      const nextSeq = (paymentCount + 1).toString().padStart(4, '0');
-      const paymentCode = `PAY${today}-${nextSeq}`;
+      // 6. Generate sequential payment code atomically for negative payment trace
+      const paymentCode = await nextSequenceCode(
+        manager,
+        PaymentOrmEntity,
+        'paymentCode',
+        `${CODE_PREFIX.PAYMENT}${toShortDate(todayIsoDate())}-`,
+      );
 
       // 7. Save negative payment transaction
       const refundPayment = manager.create(PaymentOrmEntity, {

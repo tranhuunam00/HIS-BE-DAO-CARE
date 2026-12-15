@@ -47,9 +47,16 @@ export function toShortDate(isoDate: string): string {
   return isoDate.replace(/-/g, '').slice(2);
 }
 
-/** Ngày hiện tại yyyy-mm-dd (giữ cùng quy ước UTC với các truy vấn DATE(created_at) sẵn có). */
-export function todayIsoDate(now: Date = new Date()): string {
-  return now.toISOString().split('T')[0];
+export const CLINIC_TIMEZONE = 'Asia/Ho_Chi_Minh';
+
+/** Ngày hiện tại yyyy-mm-dd theo múi giờ phòng khám (Asia/Ho_Chi_Minh, khớp với session PostgreSQL). */
+export function todayIsoDate(now: Date = new Date(), timeZone: string = CLINIC_TIMEZONE): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
 }
 
 /** Mã lỗi PostgreSQL khi vi phạm ràng buộc unique. */
