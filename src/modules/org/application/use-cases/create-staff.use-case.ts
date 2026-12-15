@@ -1,10 +1,14 @@
-import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { IStaffRepositoryToken } from '../../domain/repositories/staff.repository.interface';
 import type { IStaffRepository } from '../../domain/repositories/staff.repository.interface';
 import { CreateStaffDto, StaffResponseDto } from '../dtos/staff.dto';
 import { Staff } from '../../domain/entities/staff.model';
 import { ensureStaffUser } from './staff-user.helper';
+import { IStaffAssignmentRepositoryToken } from '../../domain/repositories/staff-assignment.repository.interface';
+import type { IStaffAssignmentRepository } from '../../domain/repositories/staff-assignment.repository.interface';
+import { StaffAssignment } from '../../domain/entities/staff-assignment.model';
+import { BranchOrmEntity } from '../../infrastructure/database/branch.entity';
 import * as crypto from 'crypto';
 
 @Injectable()
@@ -12,7 +16,9 @@ export class CreateStaffUseCase {
   constructor(
     @Inject(IStaffRepositoryToken)
     private readonly staffRepository: IStaffRepository,
-    private readonly dataSource: DataSource
+    private readonly dataSource: DataSource,
+    @Inject(IStaffAssignmentRepositoryToken)
+    private readonly staffAssignmentRepository: IStaffAssignmentRepository,
   ) {}
 
   async execute(dto: CreateStaffDto): Promise<StaffResponseDto> {
@@ -31,6 +37,14 @@ export class CreateStaffUseCase {
     const existingIdNumber = await this.staffRepository.findByIdentityNumber(dto.identityNumber);
     if (existingIdNumber) {
       throw new ConflictException(`Số CCCD/Identity number "${dto.identityNumber}" đã được sử dụng.`);
+    }
+
+    // Kiểm tra chi nhánh trước khi tạo tài khoản/nhân sự để không để lại dữ liệu dở dang
+    if (dto.branchId) {
+      const branch = await this.dataSource.getRepository(BranchOrmEntity).findOneBy({ id: dto.branchId });
+      if (!branch) {
+        throw new NotFoundException(`Không tìm thấy chi nhánh với ID "${dto.branchId}"`);
+      }
     }
 
     const id = crypto.randomUUID();
@@ -71,6 +85,12 @@ export class CreateStaffUseCase {
     );
 
     const saved = await this.staffRepository.save(staff);
+
+    if (dto.branchId) {
+      await this.staffAssignmentRepository.save(
+        new StaffAssignment(crypto.randomUUID(), saved.id, dto.branchId, dto.specialtyId ?? null, null, true, now, now),
+      );
+    }
     return {
       id: saved.id,
       fullName: saved.fullName,

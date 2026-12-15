@@ -144,6 +144,7 @@ function makeOrderItem(overrides: Partial<OrderItem> = {}): OrderItem {
     base.resultStatus,
     base.performedById,
     base.performedBy,
+    base.isPaid ?? false,
   );
 }
 
@@ -241,6 +242,7 @@ describe('Clinical workflow regression from BE HTML flow', () => {
         visitRepository,
         attendanceRepository as any,
         staffAssignmentRepository as any,
+        { findByVisitId: jest.fn(async () => null) } as any,
       );
 
       const result = await useCase.execute('visit-1', {
@@ -291,6 +293,7 @@ describe('Clinical workflow regression from BE HTML flow', () => {
         visitRepository,
         attendanceRepository as any,
         staffAssignmentRepository as any,
+        { findByVisitId: jest.fn(async () => null) } as any,
       );
 
       const result = await useCase.execute('visit-1', {
@@ -472,34 +475,37 @@ describe('Clinical workflow regression from BE HTML flow', () => {
 
     it('does not put a paid visit into WAITING_SERVICE until CLS room and performer are dispatched', async () => {
       const visitEntity = { id: 'visit-1', status: PATIENT_VISIT_STATUS.PENDING_PAYMENT };
-      const orderRepository = {
-        findById: jest.fn(async () => makeOrder([makeOrderItem()])),
-        save: jest.fn(async (order: Order) =>
-          makeOrder(order.items || [], order),
-        ),
+      const orderEntity: any = { id: 'order-1', status: ORDER_STATUS.PENDING };
+      const items = [makeOrderItem()];
+      const savedPayment = {
+        id: 'payment-1',
+        paymentCode: 'PAY261215-0001',
+        orderId: 'order-1',
+        amount: 100000,
+        paymentMethod: PAYMENT_METHOD.CASH,
+        status: 'SUCCESS',
+        paidAt: now,
+        createdAt: now,
+        updatedAt: now,
       };
-      const paymentRepository = {
-        generatePaymentCode: jest.fn(async () => 'PAY-001'),
-        save: jest.fn(async (payment: any) => ({
-          id: 'payment-1',
-          ...payment,
-          paidAt: now,
-          createdAt: now,
-          updatedAt: now,
+      const manager = {
+        query: jest.fn(async () => [{ max: 0 }]),
+        getRepository: jest.fn(() => ({
+          metadata: { tablePath: 'his.payments', findColumnWithPropertyName: () => ({ databaseName: 'payment_code' }) },
         })),
+        findOne: jest.fn(async () => orderEntity),
+        find: jest.fn(async () => items),
+        create: jest.fn((_entity: unknown, data: any) => data),
+        save: jest.fn(async () => savedPayment),
+        update: jest.fn(async () => ({ affected: 1 })),
       };
+      const dataSource = { transaction: jest.fn(async (cb: any) => cb(manager)) };
+      const paymentRepository = { findById: jest.fn(async () => savedPayment) };
       const visitRepository = {
         findOne: jest.fn(async () => visitEntity),
         save: jest.fn(async (visit: any) => visit),
       };
-      const itemRepository = {
-        update: jest.fn(async () => ({ affected: 1 })),
-      };
-      const useCase = new (CreatePaymentUseCase as any)(
-        paymentRepository,
-        orderRepository,
-        itemRepository,
-      );
+      const useCase = new CreatePaymentUseCase(paymentRepository as any, dataSource as any);
 
       await useCase.execute({
         orderId: 'order-1',
@@ -507,11 +513,14 @@ describe('Clinical workflow regression from BE HTML flow', () => {
         paymentMethod: PAYMENT_METHOD.CASH,
       });
 
-      expect(orderRepository.save).toHaveBeenCalledWith(
-        expect.objectContaining({ status: ORDER_STATUS.PAID }),
+      expect(manager.update).toHaveBeenCalledWith(
+        expect.anything(),
+        { id: 'order-1' },
+        { status: ORDER_STATUS.PAID },
       );
-      expect(itemRepository.update).toHaveBeenCalledWith(
-        { orderId: 'order-1', isPaid: false },
+      expect(manager.update).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ orderId: 'order-1', isPaid: false }),
         { isPaid: true },
       );
       expect(visitRepository.save).not.toHaveBeenCalled();
@@ -519,7 +528,7 @@ describe('Clinical workflow regression from BE HTML flow', () => {
     });
 
     it('marks the visit ALL_SERVICES_DONE only after every ordered service is completed or cancelled', async () => {
-      let item = makeOrderItem({ status: ORDER_ITEM_STATUS.PENDING });
+      let item = makeOrderItem({ status: ORDER_ITEM_STATUS.PENDING, isPaid: true });
       const orderRepository = {
         findById: jest.fn(async () => makeOrder([item])),
         findItemById: jest.fn(async () => item),

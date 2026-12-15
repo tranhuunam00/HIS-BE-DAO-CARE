@@ -254,4 +254,44 @@ describe('AssignStaffsToRoomUseCase', () => {
       NotFoundException
     );
   });
+
+  describe('specialty inheritance', () => {
+    const specialtyRoom = new Room(
+      'room-cardio', 'branch-1111', 'Phòng Tim mạch', 'PK201', 'CLINIC', 'specialty-cardio',
+      'Tầng 2', 1, true, new Date(), new Date(), [],
+    );
+
+    beforeEach(() => {
+      roomsDb.set(specialtyRoom.id, specialtyRoom);
+    });
+
+    it('new assignments inherit the room specialty so doctors can be filtered by specialty', async () => {
+      await useCase.execute('room-cardio', ['staff-1111']);
+      const assignment = Array.from(assignmentsDb.values()).find((a) => a.staffId === 'staff-1111');
+      expect(assignment?.specialtyId).toBe('specialty-cardio');
+    });
+
+    it('filling a branch-only assignment sets the room specialty when it had none', async () => {
+      const now = new Date();
+      assignmentsDb.set('a-1', new StaffAssignment('a-1', 'staff-1111', 'branch-1111', null, null, true, now, now));
+      await useCase.execute('room-cardio', ['staff-1111']);
+      expect(assignmentsDb.get('a-1')?.roomId).toBe('room-cardio');
+      expect(assignmentsDb.get('a-1')?.specialtyId).toBe('specialty-cardio');
+    });
+
+    it('backfills the specialty of an existing room assignment but keeps an explicit one', async () => {
+      const now = new Date();
+      assignmentsDb.set('a-1', new StaffAssignment('a-1', 'staff-1111', 'branch-1111', null, 'room-cardio', true, now, now));
+      assignmentsDb.set('a-2', new StaffAssignment('a-2', 'staff-2222', 'branch-1111', 'specialty-other', 'room-cardio', true, now, now));
+      await useCase.execute('room-cardio', ['staff-1111', 'staff-2222']);
+      expect(assignmentsDb.get('a-1')?.specialtyId).toBe('specialty-cardio');
+      expect(assignmentsDb.get('a-2')?.specialtyId).toBe('specialty-other');
+    });
+
+    it('rooms without a specialty keep assignments without one', async () => {
+      await useCase.execute('room-1111', ['staff-2222']);
+      const assignment = Array.from(assignmentsDb.values()).find((a) => a.staffId === 'staff-2222');
+      expect(assignment?.specialtyId).toBeNull();
+    });
+  });
 });

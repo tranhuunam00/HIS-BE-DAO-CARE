@@ -1,3 +1,6 @@
+import { DataSource } from 'typeorm';
+import { ScopedPermissionOrmEntity } from '../../../../auth/infrastructure/database/scoped-permission.entity';
+import { RoleOrmEntity } from '../../../../auth/infrastructure/database/role.entity';
 import { Test, TestingModule } from '@nestjs/testing';
 import { GetOrganizationUseCase } from '../get-organization.use-case';
 import { UpdateOrganizationUseCase } from '../update-organization.use-case';
@@ -16,6 +19,9 @@ describe('Organization & Branch Use Cases', () => {
   let getOrgUseCase: GetOrganizationUseCase;
   let updateOrgUseCase: UpdateOrganizationUseCase;
   let createBranchUseCase: CreateBranchUseCase;
+  let scopedDb: any[] = [];
+  let adminRole: { id: string; name: string } | null = null;
+  let mockDataSource: any;
   let updateBranchUseCase: UpdateBranchUseCase;
   let listBranchesUseCase: ListBranchesUseCase;
   let getBranchUseCase: GetBranchUseCase;
@@ -95,8 +101,33 @@ describe('Organization & Branch Use Cases', () => {
     orgsDb.set(mockOrg.id, mockOrg);
     branchesDb.set(mockBranch.id, mockBranch);
 
+    scopedDb = [];
+    adminRole = { id: 'role-admin', name: 'ADMIN' };
+    const scopedRepository = {
+      metadata: { columns: ['id', 'roleId', 'branchId', 'canView', 'canCheckIn', 'canRefundPayment'].map((propertyName) => ({ propertyName })) },
+      findOneBy: jest.fn(async (where: any) =>
+        scopedDb.find((row) => row.roleId === where.roleId && row.branchId === where.branchId) ?? null,
+      ),
+      findOne: jest.fn(async (options: any) => scopedDb.find((row) => row.roleId === options.where.roleId) ?? null),
+      create: jest.fn((data: any) => data),
+      save: jest.fn(async (data: any) => {
+        scopedDb.push(data);
+        return data;
+      }),
+    };
+    mockDataSource = {
+      getRepository: jest.fn((entity: unknown) =>
+        entity === RoleOrmEntity
+          ? { findOneBy: jest.fn(async () => adminRole) }
+          : entity === ScopedPermissionOrmEntity
+            ? scopedRepository
+            : undefined,
+      ),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        { provide: DataSource, useValue: mockDataSource },
         GetOrganizationUseCase,
         UpdateOrganizationUseCase,
         CreateBranchUseCase,
@@ -181,6 +212,30 @@ describe('Organization & Branch Use Cases', () => {
       expect(res.name).toBe('Chi nhánh Sài Gòn');
       expect(res.code).toBe('CN_SG');
       expect(mockBranchRepository.save).toHaveBeenCalled();
+    });
+
+    it('clones the ADMIN scoped permissions of an existing branch to the new branch', async () => {
+      scopedDb.push({ roleId: 'role-admin', branchId: 'branch-old', canView: true, canCheckIn: false, canRefundPayment: true });
+
+      const res = await createBranchUseCase.execute({ name: 'CN mới', code: 'CN_NEW', type: 'CLINIC' } as any);
+
+      const cloned = scopedDb.find((row) => row.branchId === res.id);
+      expect(cloned).toEqual(
+        expect.objectContaining({ roleId: 'role-admin', userId: null, canView: true, canCheckIn: false, canRefundPayment: true }),
+      );
+    });
+
+    it('grants every flag except refund when no ADMIN template exists yet', async () => {
+      const res = await createBranchUseCase.execute({ name: 'CN đầu', code: 'CN_FIRST', type: 'CLINIC' } as any);
+
+      const granted = scopedDb.find((row) => row.branchId === res.id);
+      expect(granted).toEqual(expect.objectContaining({ canView: true, canCheckIn: true, canRefundPayment: false }));
+    });
+
+    it('skips scoped permissions when there is no ADMIN role', async () => {
+      adminRole = null;
+      await createBranchUseCase.execute({ name: 'CN khác', code: 'CN_NOADMIN', type: 'CLINIC' } as any);
+      expect(scopedDb).toHaveLength(0);
     });
 
     it('should throw ConflictException if branch code is duplicated', async () => {

@@ -1,4 +1,5 @@
 ﻿import { AppDataSource } from '../data-source';
+import { PERMISSIONS, PERMISSION_DESCRIPTIONS, ROLE_WORKFLOW_PERMISSIONS } from '../../../common/constants/permission.constants';
 import { PermissionOrmEntity } from '../../../modules/auth/infrastructure/database/permission.entity';
 import { RoleOrmEntity } from '../../../modules/auth/infrastructure/database/role.entity';
 import { UserOrmEntity } from '../../../modules/auth/infrastructure/database/user.entity';
@@ -116,6 +117,8 @@ async function seed() {
     { name: 'schedule:read', description: 'Xem lá»‹ch lÃ m viá»‡c nhÃ¢n viÃªn' },
     { name: 'schedule:update', description: 'Cáº­p nháº­t lá»‹ch lÃ m viá»‡c tuáº§n (Template)' },
     { name: 'schedule:update-daily', description: 'Äiá»u chá»‰nh lá»‹ch lÃ m viá»‡c ngÃ y (Override)' },
+    // Workflow permissions (tiep don / kham / thu ngan) - xem permission.constants.ts
+    ...Object.values(PERMISSIONS).map((name) => ({ name, description: PERMISSION_DESCRIPTIONS[name] })),
   ];
 
   const dbPermissions: PermissionOrmEntity[] = [];
@@ -159,12 +162,17 @@ async function seed() {
     if (r.name === AUTH_ROLE_NAME.ADMIN) {
       role.permissions = dbPermissions;
     } else if ([AUTH_ROLE_NAME.DOCTOR, AUTH_ROLE_NAME.NURSE, AUTH_ROLE_NAME.TECHNICIAN, AUTH_ROLE_NAME.RECEPTION, AUTH_ROLE_NAME.ACCOUNTANT].includes(r.name as any)) {
+      const workflowPermissions: readonly string[] = ROLE_WORKFLOW_PERMISSIONS[r.name] ?? [];
       role.permissions = dbPermissions.filter((p) =>
-        ['org:read', 'branch:read', 'user:read', 'room:read', 'resource:read', 'staff:read', 'schedule:read'].includes(p.name)
+        ['org:read', 'branch:read', 'user:read', 'room:read', 'resource:read', 'staff:read', 'schedule:read'].includes(p.name) ||
+        workflowPermissions.includes(p.name)
       );
     } else if (r.name === PATIENT_ROLE_NAME) {
+      // PATIENT khong con org:read/org:write; chi co quyen tren ho so cua minh
+      const workflowPermissions: readonly string[] = ROLE_WORKFLOW_PERMISSIONS[r.name] ?? [];
       role.permissions = dbPermissions.filter((p) =>
-        ['branch:read', 'specialty:read', 'service:read', 'staff:read', 'org:read', 'org:write'].includes(p.name)
+        ['branch:read', 'specialty:read', 'service:read', 'staff:read'].includes(p.name) ||
+        workflowPermissions.includes(p.name)
       );
     }
 

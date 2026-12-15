@@ -44,7 +44,7 @@ export class AppointmentOrmEntity {
   @Column({ name: 'service_id', type: 'varchar', nullable: true })
   serviceId: string | null;
 
-  @Column({ name: 'specialty_id', type: 'varchar', nullable: true })
+  @Column({ name: 'specialty_id', type: 'uuid', nullable: true })
   specialtyId: string | null;
 
   @ManyToOne(() => ServiceOrmEntity, { nullable: true })

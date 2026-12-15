@@ -193,13 +193,17 @@ export class PatientVisitResponseDto {
   @ApiProperty({ required: false })
   height: number | null;
 
-  @ApiProperty({ required: false })
-  diagnosis?: string;
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    description: 'Chẩn đoán từ hồ sơ lâm sàng. Luôn null cho tới khi có module hồ sơ bệnh án (không còn dữ liệu mẫu).',
+  })
+  diagnosis?: string | null;
 
-  @ApiProperty({ required: false })
-  advice?: string;
+  @ApiProperty({ required: false, nullable: true, description: 'Lời dặn bác sĩ. Luôn null cho tới khi có hồ sơ bệnh án.' })
+  advice?: string | null;
 
-  @ApiProperty({ required: false })
+  @ApiProperty({ required: false, type: [Object], description: 'Đơn thuốc. Luôn rỗng cho tới khi có module kê đơn.' })
   prescriptions?: any[];
 
   @ApiProperty({ required: false })

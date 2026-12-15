@@ -67,11 +67,26 @@ export class AssignStaffsToRoomUseCase {
       const existingAssignments = await this.staffAssignmentRepository.findByStaffId(staffId);
       
       // Check if they are already assigned to this room in this branch
-      const alreadyAssigned = existingAssignments.some(
+      const alreadyAssigned = existingAssignments.find(
         (a) => a.branchId === branchId && a.roomId === roomId
       );
 
       if (alreadyAssigned) {
+        // Bổ sung chuyên khoa của phòng nếu phân công cũ chưa có (để lọc bác sĩ theo chuyên khoa)
+        if (!alreadyAssigned.specialtyId && room.specialtyId) {
+          await this.staffAssignmentRepository.save(
+            new StaffAssignment(
+              alreadyAssigned.id,
+              alreadyAssigned.staffId,
+              alreadyAssigned.branchId,
+              room.specialtyId,
+              alreadyAssigned.roomId,
+              alreadyAssigned.isPrimary,
+              alreadyAssigned.createdAt,
+              new Date()
+            )
+          );
+        }
         continue;
       }
 
@@ -86,7 +101,8 @@ export class AssignStaffsToRoomUseCase {
           emptyRoomAssignment.id,
           emptyRoomAssignment.staffId,
           emptyRoomAssignment.branchId,
-          emptyRoomAssignment.specialtyId,
+          // Kế thừa chuyên khoa của phòng nếu phân công chưa có
+          emptyRoomAssignment.specialtyId ?? room.specialtyId ?? null,
           roomId, // Assign to room
           emptyRoomAssignment.isPrimary,
           emptyRoomAssignment.createdAt,
@@ -104,7 +120,7 @@ export class AssignStaffsToRoomUseCase {
           crypto.randomUUID(),
           staffId,
           branchId,
-          null,
+          room.specialtyId ?? null, // Kế thừa chuyên khoa của phòng
           roomId, // Assign to room
           !hasPrimaryInBranch,
           now,

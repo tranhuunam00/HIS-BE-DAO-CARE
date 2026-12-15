@@ -20,5 +20,6 @@ export class Appointment {
     public readonly doctor?: any,
     public readonly room?: any,
     public readonly service?: any,
+    public readonly specialtyId?: string | null,
   ) {}
 }

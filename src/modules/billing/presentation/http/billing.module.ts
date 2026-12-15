@@ -14,7 +14,7 @@ import { OrderController } from './controllers/order.controller';
 import { PaymentController } from './controllers/payment.controller';
 
 import { IOrderRepositoryToken, ListOrdersUseCase } from '../../application/use-cases/list-orders.use-case';
-import { GetOrderByVisitUseCase } from '../../application/use-cases/get-order-by-visit.use-case';
+import { GetOrderByVisitUseCase, EnsureOrderForVisitUseCase } from '../../application/use-cases/get-order-by-visit.use-case';
 import { AddOrderItemUseCase } from '../../application/use-cases/add-order-item.use-case';
 import { UpdateOrderItemUseCase } from '../../application/use-cases/update-order-item.use-case';
 import { DeleteOrderItemUseCase } from '../../application/use-cases/delete-order-item.use-case';
@@ -49,6 +49,7 @@ import { RefundOrderUseCase } from '../../application/use-cases/refund-order.use
     // Order Use Cases
     ListOrdersUseCase,
     GetOrderByVisitUseCase,
+    EnsureOrderForVisitUseCase,
     AddOrderItemUseCase,
     UpdateOrderItemUseCase,
     DeleteOrderItemUseCase,

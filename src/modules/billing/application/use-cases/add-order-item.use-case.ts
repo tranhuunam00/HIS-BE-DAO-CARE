@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { IOrderRepository } from '../../domain/repositories/order.repository.interface';
@@ -7,9 +7,12 @@ import { PatientVisitOrmEntity } from '../../../reception/infrastructure/databas
 import { AddOrderItemDto, OrderResponseDto } from '../dtos/order.dto';
 import {
   ORDER_ITEM_STATUS,
+  ORDER_STATUS,
   PATIENT_VISIT_STATUS,
   SERVICE_PRICE_TYPE,
+  VISIT_TERMINAL_STATUSES,
 } from '../../../../common/constants/workflow.constants';
+import { sumActiveItems } from '../../../../common/domain/visit-status.policy';
 
 export const IOrderRepositoryToken = 'IOrderRepository';
 
@@ -28,6 +31,11 @@ export class AddOrderItemUseCase {
     const order = await this.orderRepository.findById(orderId);
     if (!order) {
       throw new NotFoundException(`Order with ID ${orderId} not found`);
+    }
+
+    const currentVisit = await this.visitRepository.findOne({ where: { id: order.visitId } });
+    if (currentVisit && VISIT_TERMINAL_STATUSES.includes(currentVisit.status)) {
+      throw new BadRequestException('Lượt khám đã kết thúc hoặc đã hủy, không thể chỉ định thêm dịch vụ.');
     }
 
     const service = await this.serviceRepository.findOne({
@@ -61,13 +69,14 @@ export class AddOrderItemUseCase {
       throw new NotFoundException(`Failed to retrieve updated order`);
     }
 
-    const totalAmount = updatedOrder.items?.reduce((sum, item) => sum + (item.price * item.quantity), 0) || 0;
+    // Tổng tiền không tính dịch vụ đã hủy
+    const totalAmount = sumActiveItems(updatedOrder.items ?? []);
 
     const savedOrder = await this.orderRepository.save({
       ...updatedOrder,
       totalAmount,
       // If order was already PAID but we're adding a new (unpaid) item, reset to PENDING
-      status: updatedOrder.status === 'PAID' ? 'PENDING' : updatedOrder.status,
+      status: updatedOrder.status === ORDER_STATUS.PAID ? ORDER_STATUS.PENDING : updatedOrder.status,
     });
 
     // Update patient visit status to PENDING_PAYMENT
@@ -121,7 +130,7 @@ export class AddOrderItemUseCase {
       return 0;
     }
 
-    const listedPrices = prices.filter(p => p.priceType === 'LISTED');
+    const listedPrices = prices.filter(p => p.priceType === SERVICE_PRICE_TYPE.LISTED);
     if (listedPrices.length === 0) {
       return prices[0] ? Number(prices[0].amount) : 0;
     }

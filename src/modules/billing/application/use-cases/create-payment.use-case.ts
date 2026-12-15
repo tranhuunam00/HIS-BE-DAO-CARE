@@ -1,60 +1,95 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Not } from 'typeorm';
 import type { IPaymentRepository } from '../../domain/repositories/payment.repository.interface';
-import type { IOrderRepository } from '../../domain/repositories/order.repository.interface';
+import { OrderOrmEntity } from '../../infrastructure/database/order.entity';
 import { OrderItemOrmEntity } from '../../infrastructure/database/order-item.entity';
+import { PaymentOrmEntity } from '../../infrastructure/database/payment.entity';
 import { CreatePaymentDto, PaymentResponseDto } from '../dtos/payment.dto';
-import { ORDER_STATUS, PAYMENT_STATUS } from '../../../../common/constants/workflow.constants';
+import {
+  CODE_PREFIX,
+  ORDER_ITEM_STATUS,
+  ORDER_STATUS,
+  PAYMENT_STATUS,
+} from '../../../../common/constants/workflow.constants';
+import { nextSequenceCode, todayIsoDate, toShortDate } from '../../../../common/database/sequence.helpers';
+import { sumOutstanding } from '../../../../common/domain/visit-status.policy';
 
 export const IPaymentRepositoryToken = 'IPaymentRepository';
 export const IOrderRepositoryToken = 'IOrderRepository';
 
+/** Sai số làm tròn cho tiền (decimal 15,2). */
+const AMOUNT_TOLERANCE = 0.005;
+
+export const PAYMENT_MESSAGES = {
+  ORDER_NOT_FOUND: 'Không tìm thấy đơn dịch vụ',
+  NOTHING_TO_PAY: 'Đơn không còn dịch vụ nào cần thanh toán',
+  AMOUNT_MISMATCH: (outstanding: number) =>
+    `Số tiền thanh toán phải đúng bằng số tiền còn phải thu (${outstanding.toLocaleString('vi-VN')}đ)`,
+} as const;
+
+/**
+ * Thu tiền toàn bộ dịch vụ chưa thanh toán của đơn.
+ * Chạy trong 1 transaction, khóa dòng đơn để 2 thu ngân bấm cùng lúc không thu trùng.
+ * Không hỗ trợ thu một phần: amount phải đúng bằng số còn phải thu.
+ */
 @Injectable()
 export class CreatePaymentUseCase {
   constructor(
     @Inject(IPaymentRepositoryToken)
     private readonly paymentRepository: IPaymentRepository,
-    @Inject(IOrderRepositoryToken)
-    private readonly orderRepository: IOrderRepository,
-    @InjectRepository(OrderItemOrmEntity)
-    private readonly itemRepository: Repository<OrderItemOrmEntity>,
+    private readonly dataSource: DataSource,
   ) {}
 
   async execute(dto: CreatePaymentDto): Promise<PaymentResponseDto> {
-    const order = await this.orderRepository.findById(dto.orderId);
-    if (!order) {
-      throw new NotFoundException(`Order with ID ${dto.orderId} not found`);
-    }
+    const paymentId = await this.dataSource.transaction(async (manager) => {
+      const order = await manager.findOne(OrderOrmEntity, {
+        where: { id: dto.orderId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!order) {
+        throw new NotFoundException(PAYMENT_MESSAGES.ORDER_NOT_FOUND);
+      }
 
-    const unpaidItems = order.items?.filter((item) => !item.isPaid) || [];
-    if (unpaidItems.length === 0) {
-      throw new BadRequestException('Order has no unpaid items');
-    }
+      const items = await manager.find(OrderItemOrmEntity, { where: { orderId: dto.orderId } });
+      const outstanding = sumOutstanding(items);
+      if (outstanding <= 0) {
+        throw new BadRequestException(PAYMENT_MESSAGES.NOTHING_TO_PAY);
+      }
+      if (Math.abs(Number(dto.amount) - outstanding) > AMOUNT_TOLERANCE) {
+        throw new BadRequestException(PAYMENT_MESSAGES.AMOUNT_MISMATCH(outstanding));
+      }
 
-    const paymentCode = await this.paymentRepository.generatePaymentCode();
+      const paymentCode = await nextSequenceCode(
+        manager,
+        PaymentOrmEntity,
+        'paymentCode',
+        `${CODE_PREFIX.PAYMENT}${toShortDate(todayIsoDate())}-`,
+      );
+      const payment = await manager.save(
+        manager.create(PaymentOrmEntity, {
+          paymentCode,
+          orderId: dto.orderId,
+          amount: outstanding,
+          paymentMethod: dto.paymentMethod,
+          status: PAYMENT_STATUS.SUCCESS,
+        }),
+      );
 
-    const payment = await this.paymentRepository.save({
-      paymentCode,
-      orderId: dto.orderId,
-      amount: dto.amount,
-      paymentMethod: dto.paymentMethod,
-      status: PAYMENT_STATUS.SUCCESS,
+      // Chỉ đánh dấu đã thu các dịch vụ còn hiệu lực (dịch vụ đã hủy không thu tiền)
+      await manager.update(
+        OrderItemOrmEntity,
+        { orderId: dto.orderId, isPaid: false, status: Not(ORDER_ITEM_STATUS.CANCELLED) },
+        { isPaid: true },
+      );
+      await manager.update(OrderOrmEntity, { id: dto.orderId }, { status: ORDER_STATUS.PAID });
+
+      return payment.id;
     });
 
-    // Update order status first. Saving the loaded order cascades its current
-    // item snapshot, so item payment flags must be written after this save.
-    await this.orderRepository.save({
-      ...order,
-      status: ORDER_STATUS.PAID,
-    });
-
-    // Mark all current unpaid items of this order as isPaid = true
-    await this.itemRepository.update(
-      { orderId: dto.orderId, isPaid: false },
-      { isPaid: true },
-    );
-
+    const payment = await this.paymentRepository.findById(paymentId);
+    if (!payment) {
+      throw new NotFoundException(PAYMENT_MESSAGES.ORDER_NOT_FOUND);
+    }
     return {
       id: payment.id,
       paymentCode: payment.paymentCode,

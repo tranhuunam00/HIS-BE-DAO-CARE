@@ -4,6 +4,9 @@ import { DataSource } from 'typeorm';
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../../../auth/presentation/http/guards/permissions.guard';
 import { RequirePermissions } from '../../../../auth/presentation/http/decorators/require-permissions.decorator';
+import { CurrentUser } from '../../../../auth/presentation/http/decorators/current-user.decorator';
+import { PERMISSIONS } from '../../../../../common/constants/permission.constants';
+import { PatientAccessService, type RequestUser } from '../../../infrastructure/services/patient-access.service';
 import { PATIENT_VISIT_STATUS } from '../../../../../common/constants/workflow.constants';
 import {
   ListPatientVisitsUseCase,
@@ -37,10 +40,11 @@ export class PatientVisitController {
     private readonly completePatientUseCase: CompletePatientUseCase,
     private readonly createAuditLogUseCase: CreateAuditLogUseCase,
     private readonly dataSource: DataSource,
+    private readonly patientAccess: PatientAccessService,
   ) {}
 
   @Get()
-  @RequirePermissions('org:read')
+  @RequirePermissions(PERMISSIONS.VISIT_READ)
   @ApiOperation({ summary: 'Lấy danh sách hàng đợi điều phối lượt khám' })
   @ApiQuery({ name: 'branchId', required: false })
   @ApiQuery({ name: 'roomId', required: false, description: 'Lọc theo phòng khám hiện tại' })
@@ -53,6 +57,7 @@ export class PatientVisitController {
   @ApiQuery({ name: 'patientId', required: false, description: 'Lọc theo ID bệnh nhân' })
   @ApiResponse({ status: 200, type: [PatientVisitResponseDto] })
   async getAll(
+    @CurrentUser() user: RequestUser,
     @Query('branchId') branchId?: string,
     @Query('roomId') roomId?: string,
     @Query('status') status?: string,
@@ -63,19 +68,23 @@ export class PatientVisitController {
     @Query('serviceId') serviceId?: string,
     @Query('patientId') patientId?: string,
   ): Promise<PatientVisitResponseDto[]> {
+    // Tài khoản bệnh nhân bắt buộc lọc theo hồ sơ của mình
+    await this.patientAccess.assertCanAccessPatient(user, patientId);
     return await this.listPatientVisitsUseCase.execute({ branchId, roomId, status, date, startDate, endDate, doctorId, serviceId, patientId });
   }
 
   @Get(':id')
-  @RequirePermissions('org:read')
+  @RequirePermissions(PERMISSIONS.VISIT_READ)
   @ApiOperation({ summary: 'Xem chi tiết lượt khám & sinh hiệu' })
   @ApiResponse({ status: 200, type: PatientVisitResponseDto })
-  async getById(@Param('id') id: string): Promise<PatientVisitResponseDto> {
-    return await this.getPatientVisitUseCase.execute(id);
+  async getById(@CurrentUser() user: RequestUser, @Param('id') id: string): Promise<PatientVisitResponseDto> {
+    const visit = await this.getPatientVisitUseCase.execute(id);
+    await this.patientAccess.assertCanAccessPatient(user, visit.patientId);
+    return visit;
   }
 
   @Post('check-in')
-  @RequirePermissions('org:write')
+  @RequirePermissions(PERMISSIONS.VISIT_WRITE)
   @ApiOperation({ summary: 'Tiếp nhận bệnh nhân khám (Check-in), sinh số thứ tự (STT)' })
   @ApiResponse({ status: 201, type: PatientVisitResponseDto })
   async checkIn(@Body() dto: CheckInDto, @Req() req: any): Promise<PatientVisitResponseDto> {
@@ -94,7 +103,7 @@ export class PatientVisitController {
   }
 
   @Put(':id/vitals')
-  @RequirePermissions('org:write')
+  @RequirePermissions(PERMISSIONS.VISIT_WRITE)
   @ApiOperation({ summary: 'Cập nhật chỉ số sinh hiệu bệnh nhân' })
   @ApiResponse({ status: 200, type: PatientVisitResponseDto })
   async updateVitals(@Param('id') id: string, @Body() dto: UpdateVitalSignsDto, @Req() req: any): Promise<PatientVisitResponseDto> {
@@ -113,7 +122,7 @@ export class PatientVisitController {
   }
 
   @Patch(':id/transfer')
-  @RequirePermissions('org:write')
+  @RequirePermissions(PERMISSIONS.VISIT_WRITE)
   @ApiOperation({ summary: 'Điều phối chuyển phòng khám / gán bác sĩ' })
   @ApiResponse({ status: 200, type: PatientVisitResponseDto })
   async transferRoom(@Param('id') id: string, @Body() dto: TransferRoomDto, @Req() req: any): Promise<PatientVisitResponseDto> {
@@ -145,7 +154,7 @@ export class PatientVisitController {
   }
 
   @Patch(':id/confirm-results-wait')
-  @RequirePermissions('org:write')
+  @RequirePermissions(PERMISSIONS.VISIT_WRITE)
   @ApiOperation({ summary: 'Xác nhận chờ kết quả khi đã xong hết dịch vụ' })
   @ApiResponse({ status: 200, type: PatientVisitResponseDto })
   async confirmResultsWait(@Param('id') id: string, @Req() req: any): Promise<PatientVisitResponseDto> {
@@ -164,7 +173,7 @@ export class PatientVisitController {
   }
 
   @Patch(':id/accept')
-  @RequirePermissions('org:write')
+  @RequirePermissions(PERMISSIONS.VISIT_EXAM)
   @ApiOperation({ summary: 'Bác sĩ tiếp nhận bệnh nhân vào phòng khám/CLS' })
   @ApiResponse({ status: 200, type: PatientVisitResponseDto })
   async acceptPatient(
@@ -187,7 +196,7 @@ export class PatientVisitController {
   }
 
   @Patch(':id/complete')
-  @RequirePermissions('org:write')
+  @RequirePermissions(PERMISSIONS.VISIT_EXAM)
   @ApiOperation({ summary: 'Bác sĩ kết thúc khám / kết luận lượt khám' })
   @ApiResponse({ status: 200, type: PatientVisitResponseDto })
   async completePatient(@Param('id') id: string, @Req() req: any): Promise<PatientVisitResponseDto> {

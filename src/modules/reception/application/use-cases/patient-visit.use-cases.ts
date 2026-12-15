@@ -1,12 +1,15 @@
-import { Inject, Injectable, NotFoundException, BadRequestException, Optional } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, BadRequestException, ConflictException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In, Like } from 'typeorm';
+import { DataSource, EntityManager, Repository, In, Like } from 'typeorm';
 import { PatientVisit } from '../../domain/entities/patient-visit.model';
 import type { IPatientVisitRepository } from '../../domain/repositories/patient-visit.repository.interface';
 import type { IAppointmentRepository } from '../../domain/repositories/appointment.repository.interface';
 import { StaffAttendanceOrmEntity } from '../../../engine/infrastructure/database/staff-attendance.entity';
 import { StaffAssignmentOrmEntity } from '../../../org/infrastructure/database/staff-assignment.entity';
 import { RoomOrmEntity } from '../../../org/infrastructure/database/room.entity';
+import { PatientVisitOrmEntity } from '../../infrastructure/database/patient-visit.entity';
+import { AppointmentOrmEntity } from '../../infrastructure/database/appointment.entity';
+import { OrderOrmEntity } from '../../../billing/infrastructure/database/order.entity';
 import { CheckInDto, UpdateVitalSignsDto, TransferRoomDto, PatientVisitResponseDto } from '../dtos/patient-visit.dto';
 import type { IOrderRepository } from '../../../billing/domain/repositories/order.repository.interface';
 import { IOrderRepositoryToken } from '../../../billing/application/use-cases/list-orders.use-case';
@@ -18,43 +21,49 @@ import {
   STAFF_ATTENDANCE_STATUS,
   STAFF_TITLE,
   VISIT_PRIORITY,
+  APPOINTMENT_ACTIVE_STATUSES,
+  CODE_PREFIX,
+  COORDINATION_ROOM,
+  ORDER_STATUS,
+  QUEUE_CODE_PREFIX,
 } from '../../../../common/constants/workflow.constants';
+import {
+  acquireTransactionLock,
+  nextSequenceCode,
+  todayIsoDate,
+  toShortDate,
+} from '../../../../common/database/sequence.helpers';
+import {
+  hasUnfinishedItems,
+  hasUnpaidActiveItems,
+  resolveDefaultTransferStatus,
+  validateTransfer,
+} from '../../../../common/domain/visit-status.policy';
 
 export const IPatientVisitRepositoryToken = 'IPatientVisitRepository';
 export const IAppointmentRepositoryToken = 'IAppointmentRepository';
 
-export function mapVisitToDto(model: PatientVisit): PatientVisitResponseDto {
-  let diagnosis: string | undefined = undefined;
-  let advice: string | undefined = undefined;
-  let prescriptions: any[] | undefined = undefined;
+export const CHECK_IN_MESSAGES = {
+  APPOINTMENT_NOT_FOUND: 'Không tìm thấy lịch hẹn',
+  APPOINTMENT_OTHER_PATIENT: 'Lịch hẹn không thuộc bệnh nhân này',
+  APPOINTMENT_OTHER_BRANCH: 'Lịch hẹn thuộc chi nhánh khác',
+  APPOINTMENT_NOT_ACTIVE: 'Lịch hẹn đã được tiếp nhận hoặc đã hủy',
+  APPOINTMENT_NOT_TODAY: 'Chỉ check-in được lịch hẹn của ngày hôm nay',
+  APPOINTMENT_ALREADY_CHECKED_IN: 'Lịch hẹn này đã được check-in',
+} as const;
 
-  if (model.status === PATIENT_VISIT_STATUS.COMPLETED) {
-    const reasonLower = (model.reason || '').toLowerCase();
-    if (reasonLower.includes('dạ dày') || reasonLower.includes('bụng') || reasonLower.includes('tiêu hóa')) {
-      diagnosis = 'Viêm loét dạ dày - tá tràng (K29.9)';
-      advice = 'Ăn đúng giờ, tránh ăn đồ cay nóng, chua, nhiều dầu mỡ. Không uống rượu bia, cà phê. Tránh căng thẳng, làm việc quá sức. Uống thuốc đúng liều lượng chỉ định và tái khám nếu có triệu chứng bất thường.';
-      prescriptions = [
-        { name: 'Nexium Mups 40mg (Esomeprazole)', instruction: 'Uống 1 viên vào buổi sáng trước khi ăn 30 phút', quantity: '30 viên' },
-        { name: 'Gaviscon Dual Action (Hỗn dịch)', instruction: 'Uống 1 gói sau các bữa ăn 1 tiếng và trước khi đi ngủ', quantity: '30 gói' },
-        { name: 'Phosphalugel (Keo kháng acid)', instruction: 'Uống 1 gói khi xuất hiện cơn đau dạ dày cấp', quantity: '10 gói' }
-      ];
-    } else if (reasonLower.includes('ho') || reasonLower.includes('sốt') || reasonLower.includes('họng') || reasonLower.includes('phế quản')) {
-      diagnosis = 'Viêm phế quản cấp (J20.9)';
-      advice = 'Giữ ấm cổ và vùng ngực. Cho người bệnh uống nhiều nước ấm, nghỉ ngơi đầy đủ. Vệ sinh mũi họng hằng ngày bằng nước muối sinh lý. Theo dõi nhiệt độ sát sao, uống hạ sốt nếu sốt trên 38.5 độ.';
-      prescriptions = [
-        { name: 'Augmentin 1g (Amoxicillin/Clavulanate)', instruction: 'Uống 1 viên x 2 lần/ngày sau khi ăn no', quantity: '14 viên' },
-        { name: 'Hapacol 650 (Paracetamol)', instruction: 'Uống 1 viên khi sốt trên 38.5 độ C (cách tối thiểu 4-6 tiếng)', quantity: '10 viên' },
-        { name: 'Prospan (Siro ho thảo dược)', instruction: 'Uống 5ml x 3 lần/ngày', quantity: '1 chai 100ml' }
-      ];
-    } else {
-      diagnosis = 'Rối loạn Lipid máu (E78.5) & Tăng huyết áp vô căn (I10)';
-      advice = 'Hạn chế ăn mặn, thức ăn nhiều mỡ, da động vật, đồ ngọt. Tăng cường rau quả xanh và cá trong thực đơn. Đi bộ nhẹ nhàng hoặc tập thể dục 30 phút mỗi ngày. Tái khám sau 1 tháng.';
-      prescriptions = [
-        { name: 'Lipitor 20mg (Atorvastatin)', instruction: 'Uống 1 viên vào buổi tối sau khi ăn xong', quantity: '30 viên' },
-        { name: 'Concor 5mg (Bisoprolol)', instruction: 'Uống 1/2 viên vào buổi sáng lúc 08h00 trước hoặc sau ăn', quantity: '15 viên' }
-      ];
-    }
-  }
+const queueCodePrefixFor = (priorityLevel: string): string =>
+  priorityLevel === VISIT_PRIORITY.EMERGENCY
+    ? QUEUE_CODE_PREFIX.EMERGENCY
+    : priorityLevel === VISIT_PRIORITY.PRIORITY
+      ? QUEUE_CODE_PREFIX.PRIORITY
+      : QUEUE_CODE_PREFIX.REGULAR;
+
+export function mapVisitToDto(model: PatientVisit): PatientVisitResponseDto {
+  // Chưa có bảng hồ sơ lâm sàng (chẩn đoán ICD-10, đơn thuốc): KHÔNG tự sinh dữ liệu mẫu.
+  const diagnosis: string | null = null;
+  const advice: string | null = null;
+  const prescriptions: any[] = [];
 
   return {
     id: model.id,
@@ -148,6 +157,7 @@ export class CheckInUseCase {
     private readonly attendanceRepository: Repository<StaffAttendanceOrmEntity>,
     @InjectRepository(StaffAssignmentOrmEntity)
     private readonly staffAssignmentRepository: Repository<StaffAssignmentOrmEntity>,
+    private readonly dataSource: DataSource,
   ) {}
 
   private async validateRoomAndDoctor(
@@ -214,57 +224,138 @@ export class CheckInUseCase {
   }
 
   async execute(dto: CheckInDto): Promise<PatientVisitResponseDto> {
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayIsoDate();
 
     // 0. Validate Room and Doctor checked-in status
     if (dto.currentRoomId || dto.currentDoctorId) {
       await this.validateRoomAndDoctor(dto.branchId, dto.currentRoomId, dto.currentDoctorId);
     }
 
-    // 1. Get next sequential Queue Number for this branch today
-    const queueNumber = await this.visitRepository.getNextQueueNumber(dto.branchId, today);
-    const priorityLevel = dto.priorityLevel || VISIT_PRIORITY.REGULAR;
-    const queueCode = await this.visitRepository.getNextQueueCode(dto.branchId, today, priorityLevel);
+    const visit = await this.dataSource.transaction(async (manager) => {
+      // Tuần tự hóa check-in theo chi nhánh/ngày => số thứ tự & mã không bị trùng
+      await acquireTransactionLock(manager, `checkin:${dto.branchId}:${today}`);
 
-    // 2. Generate visit code
-    const count = await this.visitRepository.countAll();
-    const dateStr = today.replace(/-/g, '').slice(2);
-    const nextSeq = (count + 1).toString().padStart(4, '0');
-    const visitCode = `LK${dateStr}-${nextSeq}`;
-
-    // 3. If checking in a pre-booked appointment, update its status
-    if (dto.appointmentId) {
-      const appointment = await this.appointmentRepository.findById(dto.appointmentId);
-      if (appointment) {
-        await this.appointmentRepository.save({
-          ...appointment,
-          status: APPOINTMENT_STATUS.CHECKED_IN,
-        });
+      // 1. Lịch hẹn (nếu có) phải đúng bệnh nhân, chi nhánh, ngày và còn hiệu lực
+      if (dto.appointmentId) {
+        await this.checkInAppointment(manager, dto, today);
       }
-    }
 
-    // 4. Create new visit
-    const newVisit = await this.visitRepository.save({
-      visitCode,
-      patientId: dto.patientId,
-      branchId: dto.branchId,
-      appointmentId: dto.appointmentId || null,
-      currentRoomId: dto.currentRoomId || null,
-      currentDoctorId: dto.currentDoctorId || null,
-      currentNurseId: null,
-      queueNumber,
-      priorityLevel,
-      queueCode,
-      status: PATIENT_VISIT_STATUS.ADMITTED,
-      reason: dto.reason || null,
-      pulse: dto.pulse || null,
-      bloodPressure: dto.bloodPressure || null,
-      temperature: dto.temperature || null,
-      weight: dto.weight || null,
-      height: dto.height || null,
+      // 2. Số thứ tự & mã hàng đợi trong ngày của chi nhánh
+      const priorityLevel = dto.priorityLevel || VISIT_PRIORITY.REGULAR;
+      const queueNumber = await this.nextQueueNumber(manager, dto.branchId, today);
+      const queueCode = await this.nextQueueCode(manager, dto.branchId, today, priorityLevel);
+
+      // 3. Mã lượt khám theo ngày
+      const visitCode = await nextSequenceCode(
+        manager,
+        PatientVisitOrmEntity,
+        'visitCode',
+        `${CODE_PREFIX.VISIT}${toShortDate(today)}-`,
+      );
+
+      const savedVisit = await manager.save(
+        manager.create(PatientVisitOrmEntity, {
+          visitCode,
+          patientId: dto.patientId,
+          branchId: dto.branchId,
+          appointmentId: dto.appointmentId || null,
+          currentRoomId: dto.currentRoomId || null,
+          currentDoctorId: dto.currentDoctorId || null,
+          currentNurseId: null,
+          queueNumber,
+          priorityLevel,
+          queueCode,
+          status: PATIENT_VISIT_STATUS.ADMITTED,
+          reason: dto.reason || null,
+          pulse: dto.pulse || null,
+          bloodPressure: dto.bloodPressure || null,
+          temperature: dto.temperature || null,
+          weight: dto.weight || null,
+          height: dto.height || null,
+        }),
+      );
+
+      // 4. Tạo sẵn đơn dịch vụ cho lượt khám (thay cho việc GET /orders/by-visit tự tạo)
+      const orderCode = await nextSequenceCode(
+        manager,
+        OrderOrmEntity,
+        'orderCode',
+        `${CODE_PREFIX.ORDER}${toShortDate(today)}-`,
+      );
+      await manager.save(
+        manager.create(OrderOrmEntity, {
+          orderCode,
+          visitId: savedVisit.id,
+          patientId: dto.patientId,
+          status: ORDER_STATUS.PENDING,
+          totalAmount: 0,
+        }),
+      );
+
+      return savedVisit;
     });
 
-    return this.mapToDto(newVisit);
+    return this.mapToDto(visit as unknown as PatientVisit);
+  }
+
+  private async checkInAppointment(manager: EntityManager, dto: CheckInDto, today: string): Promise<void> {
+    const appointment = await manager.findOne(AppointmentOrmEntity, {
+      where: { id: dto.appointmentId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!appointment) {
+      throw new NotFoundException(CHECK_IN_MESSAGES.APPOINTMENT_NOT_FOUND);
+    }
+    if (appointment.patientId !== dto.patientId) {
+      throw new BadRequestException(CHECK_IN_MESSAGES.APPOINTMENT_OTHER_PATIENT);
+    }
+    if (appointment.branchId !== dto.branchId) {
+      throw new BadRequestException(CHECK_IN_MESSAGES.APPOINTMENT_OTHER_BRANCH);
+    }
+    if (!APPOINTMENT_ACTIVE_STATUSES.includes(appointment.status)) {
+      throw new ConflictException(CHECK_IN_MESSAGES.APPOINTMENT_NOT_ACTIVE);
+    }
+    const appointmentDate = (appointment.appointmentDate as unknown) instanceof Date
+      ? (appointment.appointmentDate as unknown as Date).toISOString().slice(0, 10)
+      : String(appointment.appointmentDate).slice(0, 10);
+    if (appointmentDate !== today) {
+      throw new BadRequestException(CHECK_IN_MESSAGES.APPOINTMENT_NOT_TODAY);
+    }
+    const existingVisit = await manager.findOne(PatientVisitOrmEntity, {
+      where: { appointmentId: dto.appointmentId },
+    });
+    if (existingVisit) {
+      throw new ConflictException(CHECK_IN_MESSAGES.APPOINTMENT_ALREADY_CHECKED_IN);
+    }
+    appointment.status = APPOINTMENT_STATUS.CHECKED_IN;
+    await manager.save(appointment);
+  }
+
+  private async nextQueueNumber(manager: EntityManager, branchId: string, date: string): Promise<number> {
+    const row = await manager
+      .createQueryBuilder(PatientVisitOrmEntity, 'visit')
+      .select('COALESCE(MAX(visit.queueNumber), 0)', 'max')
+      .where('visit.branchId = :branchId', { branchId })
+      .andWhere('DATE(visit.createdAt) = :date', { date })
+      .getRawOne<{ max: number | string }>();
+    return Number(row?.max ?? 0) + 1;
+  }
+
+  private async nextQueueCode(
+    manager: EntityManager,
+    branchId: string,
+    date: string,
+    priorityLevel: string,
+  ): Promise<string> {
+    const prefix = queueCodePrefixFor(priorityLevel);
+    const row = await manager
+      .createQueryBuilder(PatientVisitOrmEntity, 'visit')
+      .select(`COALESCE(MAX(CAST(substring(visit.queueCode from '([0-9]+)$') AS integer)), 0)`, 'max')
+      .where('visit.branchId = :branchId', { branchId })
+      .andWhere('DATE(visit.createdAt) = :date', { date })
+      .andWhere('visit.priorityLevel = :priorityLevel', { priorityLevel })
+      .getRawOne<{ max: number | string }>();
+    return `${prefix}${(Number(row?.max ?? 0) + 1).toString().padStart(3, '0')}`;
   }
 
   private mapToDto(model: PatientVisit): PatientVisitResponseDto {
@@ -359,6 +450,8 @@ export class TransferRoomUseCase {
     private readonly attendanceRepository: Repository<StaffAttendanceOrmEntity>,
     @InjectRepository(StaffAssignmentOrmEntity)
     private readonly staffAssignmentRepository: Repository<StaffAssignmentOrmEntity>,
+    @Inject(IOrderRepositoryToken)
+    private readonly orderRepository: IOrderRepository,
   ) {}
 
   private async validateRoomAndDoctor(
@@ -430,6 +523,17 @@ export class TransferRoomUseCase {
       throw new NotFoundException('Không tìm thấy lượt khám bệnh nhân');
     }
 
+    // Trạng thái đích: theo yêu cầu, hoặc mặc định theo trạng thái hiện tại
+    const targetStatus = dto.status || resolveDefaultTransferStatus(visit.status);
+    if (!targetStatus) {
+      throw new BadRequestException(`Bệnh nhân đang ở trạng thái ${visit.status}, không thể điều phối.`);
+    }
+    const order = await this.orderRepository.findByVisitId(id);
+    const transferError = validateTransfer(visit.status, targetStatus, order?.items ?? []);
+    if (transferError) {
+      throw new BadRequestException(transferError);
+    }
+
     // Validate Room and Doctor checked-in status
     if (dto.roomId || dto.doctorId) {
       await this.validateRoomAndDoctor(visit.branchId, dto.roomId, dto.doctorId);
@@ -440,26 +544,10 @@ export class TransferRoomUseCase {
       currentRoomId: dto.roomId,
       currentDoctorId: dto.doctorId || null,
       currentNurseId: dto.nurseId || null,
-      status: dto.status || this.resolveDefaultStatus(visit.status),
+      status: targetStatus,
     });
 
     return this.mapToDto(updated);
-  }
-
-  private resolveDefaultStatus(currentStatus: string): string {
-    if (currentStatus === PATIENT_VISIT_STATUS.ADMITTED) {
-      return PATIENT_VISIT_STATUS.WAITING_CLINICAL_EXAM;
-    }
-
-    if (currentStatus === PATIENT_VISIT_STATUS.PENDING_PAYMENT || currentStatus === PATIENT_VISIT_STATUS.CLINICAL_EXAM_DONE) {
-      return PATIENT_VISIT_STATUS.WAITING_SERVICE;
-    }
-
-    if (currentStatus === PATIENT_VISIT_STATUS.WAITING_RESULTS) {
-      return PATIENT_VISIT_STATUS.WAITING_CONCLUSION;
-    }
-
-    return PATIENT_VISIT_STATUS.WAITING;
   }
 
   private mapToDto(model: PatientVisit): PatientVisitResponseDto {
@@ -686,24 +774,23 @@ export class CompletePatientUseCase {
     let nextRoomId = visit.currentRoomId;
     let nextDoctorId = visit.currentDoctorId;
 
-    if (visit.status === PATIENT_VISIT_STATUS.IN_CLINICAL_EXAM) {
-      // Check if there are any service items that are not COMPLETED/CANCELLED, or COMPLETED but have PENDING results
-      const order = await this.orderRepository.findByVisitId(id);
-      const hasUncompletedItems = order && order.items && order.items.some(
-        (item) => (item.status !== ORDER_ITEM_STATUS.COMPLETED && item.status !== ORDER_ITEM_STATUS.CANCELLED) ||
-                  (item.status === ORDER_ITEM_STATUS.COMPLETED && item.resultStatus === 'PENDING')
-      );
+    const order = await this.orderRepository.findByVisitId(id);
+    const items = order?.items ?? [];
 
-      if (hasUncompletedItems) {
+    if (visit.status === PATIENT_VISIT_STATUS.IN_CLINICAL_EXAM) {
+      // Còn dịch vụ chưa xong/chưa có kết quả hoặc chưa thu tiền => chuyển điều phối
+      if (hasUnfinishedItems(items) || hasUnpaidActiveItems(items)) {
         newStatus = PATIENT_VISIT_STATUS.CLINICAL_EXAM_DONE;
         // Transfer to coordination/reception room
         const coordRoom = await this.roomRepository.findOne({
           where: [
-            { branchId: visit.branchId, code: 'PK105' },
-            { branchId: visit.branchId, type: ROOM_TYPE.CLINIC, name: Like('%Tiếp Đón%') },
-            { branchId: visit.branchId, type: ROOM_TYPE.CLINIC, name: Like('%Lễ Tân%') },
-            { branchId: visit.branchId, type: ROOM_TYPE.CLINIC, name: Like('%Điều phối%') }
-          ]
+            { branchId: visit.branchId, code: COORDINATION_ROOM.CODE },
+            ...COORDINATION_ROOM.NAME_KEYWORDS.map((keyword) => ({
+              branchId: visit.branchId,
+              type: ROOM_TYPE.CLINIC,
+              name: Like(`%${keyword}%`),
+            })),
+          ],
         });
         if (coordRoom) {
           nextRoomId = coordRoom.id;
@@ -713,6 +800,12 @@ export class CompletePatientUseCase {
         newStatus = PATIENT_VISIT_STATUS.COMPLETED;
       }
     } else if (visit.status === PATIENT_VISIT_STATUS.IN_CONCLUSION) {
+      if (hasUnfinishedItems(items)) {
+        throw new BadRequestException('Còn dịch vụ chưa thực hiện xong hoặc chưa có kết quả, chưa thể kết thúc lượt khám.');
+      }
+      if (hasUnpaidActiveItems(items)) {
+        throw new BadRequestException('Còn dịch vụ chưa thanh toán, chưa thể kết thúc lượt khám.');
+      }
       newStatus = PATIENT_VISIT_STATUS.COMPLETED;
     } else {
       throw new BadRequestException(`Bệnh nhân đang ở trạng thái ${visit.status}, không thể kết thúc.`);

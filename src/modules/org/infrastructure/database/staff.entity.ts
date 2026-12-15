@@ -36,7 +36,7 @@ export class StaffOrmEntity {
   joinDate: Date;
 
   @Column()
-  title: string; // DOCTOR, NURSE, TECHNICIAN, RECEPTIONIST, ADMINISTRATOR, OTHER
+  title: string; // DOCTOR, NURSE, TECHNICIAN, RECEPTIONIST, ACCOUNTANT, ADMINISTRATOR, OTHER
 
   @Column({ name: 'is_active', default: true })
   isActive: boolean;

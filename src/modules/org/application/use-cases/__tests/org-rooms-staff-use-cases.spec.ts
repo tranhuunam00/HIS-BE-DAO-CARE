@@ -374,6 +374,50 @@ describe('Rooms, Resources & Staff Use Cases', () => {
       expect(res.fullName).toBe('BS. Lê Thị B');
     });
 
+    const newStaffDto = (overrides: Record<string, unknown> = {}) => ({
+      fullName: 'KT. Phạm Thu C',
+      dateOfBirth: '1994-04-04',
+      gender: 'FEMALE',
+      identityNumber: '037094000111',
+      phone: '0988333444',
+      staffCode: 'NV0101',
+      joinDate: '2026-03-01',
+      title: 'ACCOUNTANT',
+      ...overrides,
+    });
+
+    it('creates a primary branch assignment when branchId is given', async () => {
+      const dataSource: any = (createStaffUseCase as any).dataSource;
+      dataSource.getRepository.mockReturnValue({ findOneBy: jest.fn(async () => ({ id: 'branch-1111' })) });
+
+      const res = await createStaffUseCase.execute(
+        newStaffDto({ branchId: 'branch-1111', specialtyId: 'specialty-1' }) as any,
+      );
+
+      const assignment = Array.from(assignmentsDb.values()).find((a) => a.staffId === res.id);
+      expect(assignment).toEqual(
+        expect.objectContaining({ branchId: 'branch-1111', specialtyId: 'specialty-1', roomId: null, isPrimary: true }),
+      );
+    });
+
+    it('rejects an unknown branch before creating the staff', async () => {
+      const dataSource: any = (createStaffUseCase as any).dataSource;
+      dataSource.getRepository.mockReturnValue({ findOneBy: jest.fn(async () => null) });
+      const before = mockStaffAssignmentRepository.save.mock.calls.length;
+
+      await expect(
+        createStaffUseCase.execute(newStaffDto({ staffCode: 'NV0102', identityNumber: '037094000222', branchId: 'branch-x' }) as any),
+      ).rejects.toThrow(NotFoundException);
+      expect(mockStaffAssignmentRepository.save.mock.calls.length).toBe(before);
+    });
+
+    it('creates no assignment when branchId is omitted (backward compatible)', async () => {
+      const res = await createStaffUseCase.execute(
+        newStaffDto({ staffCode: 'NV0103', identityNumber: '037094000333' }) as any,
+      );
+      expect(Array.from(assignmentsDb.values()).some((a) => a.staffId === res.id)).toBe(false);
+    });
+
     it('should update staff details', async () => {
       const res = await updateStaffUseCase.execute('staff-1111', {
         fullName: 'BS. Trần Hữu Nam - Updated',

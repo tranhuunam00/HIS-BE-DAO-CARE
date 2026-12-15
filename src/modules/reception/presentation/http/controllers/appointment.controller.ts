@@ -1,10 +1,15 @@
 import { Controller, Get, Post, Put, Param, Body, Query, UseGuards } from '@nestjs/common';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../../../auth/presentation/http/guards/permissions.guard';
 import { RequirePermissions } from '../../../../auth/presentation/http/decorators/require-permissions.decorator';
 import { ListAppointmentsUseCase, GetAppointmentUseCase, CreateAppointmentUseCase, UpdateAppointmentUseCase } from '../../../application/use-cases/appointment.use-cases';
 import { CreateAppointmentDto, UpdateAppointmentDto, AppointmentResponseDto } from '../../../application/dtos/appointment.dto';
+import { OptionalJwtAuthGuard } from '../../../../auth/presentation/http/guards/optional-jwt-auth.guard';
+import { CurrentUser } from '../../../../auth/presentation/http/decorators/current-user.decorator';
+import { PERMISSIONS } from '../../../../../common/constants/permission.constants';
+import { PatientAccessService, type RequestUser } from '../../../infrastructure/services/patient-access.service';
 
 @ApiTags('Appointment Management (Lịch hẹn)')
 @Controller('appointments')
@@ -14,13 +19,15 @@ export class AppointmentController {
     private readonly getAppointmentUseCase: GetAppointmentUseCase,
     private readonly createAppointmentUseCase: CreateAppointmentUseCase,
     private readonly updateAppointmentUseCase: UpdateAppointmentUseCase,
+    private readonly patientAccess: PatientAccessService,
   ) {}
 
   @Get()
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   @ApiBearerAuth()
-  @RequirePermissions('org:read')
-  @ApiOperation({ summary: 'Lấy danh sách lịch hẹn đặt trước' })
+  @RequirePermissions(PERMISSIONS.APPOINTMENT_READ)
+  @ApiOperation({ summary: 'Lấy danh sách lịch hẹn đặt trước (tài khoản bệnh nhân bắt buộc truyền patientId của mình)' })
+  @ApiQuery({ name: 'patientId', required: false, description: 'Lọc theo bệnh nhân' })
   @ApiQuery({ name: 'branchId', required: false })
   @ApiQuery({ name: 'doctorId', required: false })
   @ApiQuery({ name: 'date', required: false, description: 'Lọc ngày hẹn (YYYY-MM-DD)' })
@@ -30,6 +37,8 @@ export class AppointmentController {
   @ApiQuery({ name: 'endDate', required: false, description: 'Lọc đến ngày (YYYY-MM-DD)' })
   @ApiResponse({ status: 200, type: [AppointmentResponseDto] })
   async getAll(
+    @CurrentUser() user: RequestUser,
+    @Query('patientId') patientId?: string,
     @Query('branchId') branchId?: string,
     @Query('doctorId') doctorId?: string,
     @Query('date') date?: string,
@@ -38,33 +47,61 @@ export class AppointmentController {
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
   ): Promise<AppointmentResponseDto[]> {
-    return await this.listAppointmentsUseCase.execute({ branchId, doctorId, date, status, phone, startDate, endDate });
+    await this.patientAccess.assertCanAccessPatient(user, patientId);
+    return await this.listAppointmentsUseCase.execute({ patientId, branchId, doctorId, date, status, phone, startDate, endDate });
   }
 
   @Get(':id')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   @ApiBearerAuth()
-  @RequirePermissions('org:read')
+  @RequirePermissions(PERMISSIONS.APPOINTMENT_READ)
   @ApiOperation({ summary: 'Xem chi tiết lịch hẹn' })
   @ApiResponse({ status: 200, type: AppointmentResponseDto })
-  async getById(@Param('id') id: string): Promise<AppointmentResponseDto> {
-    return await this.getAppointmentUseCase.execute(id);
+  async getById(@CurrentUser() user: RequestUser, @Param('id') id: string): Promise<AppointmentResponseDto> {
+    const appointment = await this.getAppointmentUseCase.execute(id);
+    await this.patientAccess.assertCanAccessPatient(user, appointment.patientId);
+    return appointment;
   }
 
   @Post()
-  @ApiOperation({ summary: 'Tạo lịch hẹn mới (Public - hỗ trợ đặt lịch không login)' })
+  @UseGuards(ThrottlerGuard, OptionalJwtAuthGuard)
+  @ApiOperation({
+    summary: 'Tạo lịch hẹn mới (Public - hỗ trợ đặt lịch không login)',
+    description:
+      'Khách chưa đăng nhập: luôn đi luồng vãng lai theo SĐT (patientId bị bỏ qua). ' +
+      'Tài khoản bệnh nhân: patientId phải là hồ sơ của mình. Giới hạn tần suất theo SENSITIVE_RATE_LIMIT_*.',
+  })
   @ApiResponse({ status: 201, type: AppointmentResponseDto })
-  async create(@Body() dto: CreateAppointmentDto): Promise<AppointmentResponseDto> {
+  @ApiResponse({ status: 400, description: 'Ngày/giờ không hợp lệ' })
+  @ApiResponse({ status: 409, description: 'Bác sĩ đã có lịch trùng khung giờ' })
+  @ApiResponse({ status: 429, description: 'Gửi quá nhiều yêu cầu' })
+  async create(@CurrentUser() user: RequestUser | undefined, @Body() dto: CreateAppointmentDto): Promise<AppointmentResponseDto> {
+    if (!user) {
+      dto.patientId = undefined;
+    } else if (dto.patientId) {
+      await this.patientAccess.assertCanAccessPatient(user, dto.patientId);
+    } else if (this.patientAccess.isPatient(user)) {
+      await this.patientAccess.assertCanAccessPatient(user, undefined);
+    }
     return await this.createAppointmentUseCase.execute(dto);
   }
 
   @Put(':id')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   @ApiBearerAuth()
-  @RequirePermissions('org:write')
+  @RequirePermissions(PERMISSIONS.APPOINTMENT_WRITE)
   @ApiOperation({ summary: 'Chỉnh sửa thông tin lịch hẹn (chỉ khi chưa check-in/hủy)' })
   @ApiResponse({ status: 200, type: AppointmentResponseDto })
-  async update(@Param('id') id: string, @Body() dto: UpdateAppointmentDto): Promise<AppointmentResponseDto> {
+  @ApiResponse({ status: 409, description: 'Lịch đã tiếp nhận/hủy hoặc trùng khung giờ bác sĩ' })
+  async update(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateAppointmentDto,
+  ): Promise<AppointmentResponseDto> {
+    if (this.patientAccess.isPatient(user)) {
+      const appointment = await this.getAppointmentUseCase.execute(id);
+      await this.patientAccess.assertCanAccessPatient(user, appointment.patientId);
+    }
     return await this.updateAppointmentUseCase.execute(id, dto);
   }
 }

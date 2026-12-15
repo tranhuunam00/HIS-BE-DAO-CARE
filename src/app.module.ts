@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { buildSensitiveThrottle } from './common/constants/throttle.constants';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -18,10 +20,22 @@ import { BillingModule } from './modules/billing/presentation/http/billing.modul
       isGlobal: true,
       envFilePath: '.env',
     }),
+    // Giới hạn tần suất cho API nhạy cảm (đăng nhập, đăng ký, đặt lịch công khai).
+    // Chỉ áp dụng ở các route gắn ThrottlerGuard.
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => [
+        buildSensitiveThrottle(
+          config.get<string>('SENSITIVE_RATE_LIMIT_TTL'),
+          config.get<string>('SENSITIVE_RATE_LIMIT_MAX'),
+        ),
+      ],
+    }),
     TypeOrmModule.forRoot({
       ...AppDataSource.options,
       autoLoadEntities: true,
-      migrationsRun: true,
+      // Chỉ tự chạy migration khi bật rõ ràng (tránh ghi lên DB dùng chung khi dev)
+      migrationsRun: process.env.DATABASE_MIGRATIONS_RUN === 'true',
     }),
     AuthModule,
     OrgModule,
