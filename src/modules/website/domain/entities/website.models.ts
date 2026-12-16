@@ -58,6 +58,8 @@ export interface HealthContent {
   bullets: string[];
   steps: ContentStep[];
   body: ContentBlock[];
+  /** Thông tin riêng theo loại: mã quy trình, chỉ tiêu, căn cứ pháp lý, bảng hoàn tiền… */
+  meta: Record<string, unknown>;
   readingMinutes: number | null;
   reviewerStaffId: string | null;
   reviewer: StaffRef | null;

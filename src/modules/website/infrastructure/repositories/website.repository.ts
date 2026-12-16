@@ -104,6 +104,7 @@ const toContent = (o: HealthContentOrmEntity): HealthContent => ({
   bullets: o.bullets ?? [],
   steps: o.steps ?? [],
   body: o.body ?? [],
+  meta: o.meta ?? {},
   readingMinutes: o.readingMinutes,
   reviewerStaffId: o.reviewerStaffId,
   reviewer: toStaffRef(o.reviewer),

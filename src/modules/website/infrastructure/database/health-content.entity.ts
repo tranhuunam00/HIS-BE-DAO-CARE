@@ -64,6 +64,9 @@ export class HealthContentOrmEntity {
   @Column({ type: 'jsonb', default: () => "'[]'" })
   body: ContentBlock[];
 
+  @Column({ type: 'jsonb', default: () => "'{}'" })
+  meta: Record<string, unknown>;
+
   @Column({ name: 'reading_minutes', type: 'integer', nullable: true })
   readingMinutes: number | null;
 

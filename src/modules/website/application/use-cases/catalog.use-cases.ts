@@ -242,6 +242,7 @@ export class UpsertContentUseCase {
         (s) => typeof s?.title === 'string' && s.title.trim(),
       ),
       body: dto.body ?? [],
+      meta: dto.meta ?? {},
       readingMinutes: dto.readingMinutes ?? null,
       reviewerStaffId: dto.reviewerStaffId ?? null,
       isFeatured: dto.isFeatured ?? false,

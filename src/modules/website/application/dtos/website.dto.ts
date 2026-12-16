@@ -325,6 +325,15 @@ export class UpsertContentDto {
   @ArrayMaxSize(LIMIT.LIST * 4)
   body?: ContentBlock[];
 
+  @ApiPropertyOptional({
+    description:
+      'Thông tin riêng theo loại nội dung (mã quy trình, chỉ tiêu, căn cứ pháp lý, bảng hoàn tiền…)',
+    type: Object,
+  })
+  @IsOptional()
+  @IsObject()
+  meta?: Record<string, unknown>;
+
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
   @IsInt()
@@ -386,6 +395,7 @@ export class ContentResponseDto {
   @ApiProperty({ type: [String] }) bullets: string[];
   @ApiProperty({ type: [Object] }) steps: ContentStep[];
   @ApiProperty({ type: [Object] }) body: ContentBlock[];
+  @ApiProperty({ type: Object }) meta: Record<string, unknown>;
   @ApiProperty({ nullable: true }) readingMinutes: number | null;
   @ApiProperty({ nullable: true }) reviewerStaffId: string | null;
   @ApiProperty({ type: StaffRefDto, nullable: true })
