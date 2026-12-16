@@ -333,4 +333,5 @@ export class AllergyConflictDto {
   @ApiProperty() allergyId: string;
   @ApiProperty() allergen: string;
   @ApiPropertyOptional({ nullable: true }) severity: string | null;
+  @ApiPropertyOptional({ description: 'Có khi thuốc cùng nhóm với tác nhân dị ứng (vd Penicillin → Amoxicillin)' }) drugClass?: string;
 }

@@ -17,15 +17,37 @@ describe('allergy-check.policy', () => {
     expect(normalizeForMatch(null)).toBe('');
   });
 
-  it('flags a drug whose active ingredient contains the allergen', () => {
+  it('flags a drug whose active ingredient contains the allergen, and same-class drugs (Amoxicillin is a penicillin)', () => {
     const conflicts = findAllergyConflicts(
       [{ medicationName: 'Augmentin 625mg', activeIngredient: 'Amoxicillin + Clavulanate', allergyOverrideReason: null },
        { medicationName: 'Pen V', activeIngredient: 'Phenoxymethylpenicillin', allergyOverrideReason: null }],
       [penicillin],
     );
     expect(conflicts).toEqual([
+      { itemIndex: 0, medicationName: 'Augmentin 625mg', allergyId: 'a1', allergen: 'Penicillin', severity: 'SEVERE', drugClass: 'Penicillin' },
       { itemIndex: 1, medicationName: 'Pen V', allergyId: 'a1', allergen: 'Penicillin', severity: 'SEVERE' },
     ]);
+  });
+
+  it('cross-checks drug classes written in Vietnamese or as a class name', () => {
+    const drug = (name: string, ingredient: string) => ({ medicationName: name, activeIngredient: ingredient, allergyOverrideReason: null });
+    const allergy = (allergen: string) => [{ id: 'k', allergen, allergenType: ALLERGEN_TYPE.DRUG, severity: null }];
+    expect(findAllergyConflicts([drug('Amoxicillin 500mg', 'Amoxicillin')], allergy('Penicilin'))).toHaveLength(1);
+    expect(findAllergyConflicts([drug('Zinnat 500mg', 'Cefuroxime')], allergy('Cephalosporin'))).toHaveLength(1);
+    expect(findAllergyConflicts([drug('Biseptol', 'Sulfamethoxazole + Trimethoprim')], allergy('Sulfa'))).toHaveLength(1);
+    expect(findAllergyConflicts([drug('Ciprobay', 'Ciprofloxacin')], allergy('nhóm Quinolon'))).toHaveLength(1);
+    expect(findAllergyConflicts([drug('Mobic', 'Meloxicam')], allergy('Thuốc kháng viêm không steroid'))).toHaveLength(1);
+    // beta-lactam gồm cả penicillin và cephalosporin
+    expect(findAllergyConflicts([drug('Ceftriaxone 1g', 'Ceftriaxone'), drug('Ampicillin', 'Ampicillin')], allergy('Beta-lactam'))).toHaveLength(2);
+  });
+
+  it('does not flag drugs outside the allergy class', () => {
+    const items = [
+      { medicationName: 'Paracetamol 500mg', activeIngredient: 'Paracetamol', allergyOverrideReason: null },
+      { medicationName: 'Azithromycin 250mg', activeIngredient: 'Azithromycin', allergyOverrideReason: null },
+      { medicationName: 'Metformin 500mg', activeIngredient: 'Metformin hydrochloride', allergyOverrideReason: null },
+    ];
+    expect(findAllergyConflicts(items, [penicillin])).toEqual([]);
   });
 
   it('matches regardless of accents and case', () => {
