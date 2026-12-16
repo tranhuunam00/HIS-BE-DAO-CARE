@@ -30,6 +30,18 @@ export const PERMISSIONS = {
   MEDICATION_READ: 'medication:read',
   /** Xem chi tiết dịch vụ kỹ thuật (chỉ định) */
   SERVICE_READ: 'service:read',
+  /** Xem nội dung website (gói, thư viện, cơ sở liên kết, cấu hình) ở trang quản trị */
+  WEBSITE_READ: 'website:read',
+  /** Soạn nội dung website: gói, quyền lợi, thư viện, cơ sở liên kết, cấu hình, hồ sơ công khai */
+  WEBSITE_WRITE: 'website:write',
+  /** Xem đăng ký gói thành viên */
+  MEMBERSHIP_READ: 'membership:read',
+  /** Xử lý đăng ký gói (gọi tư vấn, kích hoạt, gán bác sĩ) */
+  MEMBERSHIP_WRITE: 'membership:write',
+  /** Xem yêu cầu hỗ trợ gửi từ website */
+  SUPPORT_READ: 'support:read',
+  /** Xử lý yêu cầu hỗ trợ */
+  SUPPORT_WRITE: 'support:write',
 } as const;
 
 export type PermissionName = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -54,6 +66,12 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionName, string> = {
   [PERMISSIONS.ICD10_READ]: 'Xem danh mục ICD-10',
   [PERMISSIONS.MEDICATION_READ]: 'Xem danh mục thuốc',
   [PERMISSIONS.SERVICE_READ]: 'Xem dịch vụ kỹ thuật',
+  [PERMISSIONS.WEBSITE_READ]: 'Xem nội dung website',
+  [PERMISSIONS.WEBSITE_WRITE]: 'Soạn nội dung website',
+  [PERMISSIONS.MEMBERSHIP_READ]: 'Xem đăng ký gói thành viên',
+  [PERMISSIONS.MEMBERSHIP_WRITE]: 'Xử lý đăng ký gói thành viên',
+  [PERMISSIONS.SUPPORT_READ]: 'Xem yêu cầu hỗ trợ',
+  [PERMISSIONS.SUPPORT_WRITE]: 'Xử lý yêu cầu hỗ trợ',
 };
 
 /** Quyền nghiệp vụ theo vai trò (ADMIN có toàn quyền). Dùng chung cho seed và migration. */
@@ -70,6 +88,10 @@ export const ROLE_WORKFLOW_PERMISSIONS: Record<string, PermissionName[]> = {
     PERMISSIONS.PAYMENT_READ,
     PERMISSIONS.PAYMENT_WRITE,
     PERMISSIONS.SERVICE_READ,
+    PERMISSIONS.MEMBERSHIP_READ,
+    PERMISSIONS.MEMBERSHIP_WRITE,
+    PERMISSIONS.SUPPORT_READ,
+    PERMISSIONS.SUPPORT_WRITE,
   ],
   DOCTOR: [
     PERMISSIONS.PATIENT_READ,
@@ -137,11 +159,22 @@ export const PATIENT_REVOKED_PERMISSIONS = ['org:read', 'org:write'] as const;
  */
 export const DEFAULT_ROLE_BRANCH_PERMISSIONS: Record<string, string[]> = {
   DOCTOR: [
-    'canRegisterPatient', 'canUpdatePatient', 'canPerformExam', 'canOrderServices',
-    'canPrescribeMedicine', 'canConcludeExam', 'canApproveResult', 'canViewClinicalReports',
+    'canRegisterPatient',
+    'canUpdatePatient',
+    'canPerformExam',
+    'canOrderServices',
+    'canPrescribeMedicine',
+    'canConcludeExam',
+    'canApproveResult',
+    'canViewClinicalReports',
   ],
   NURSE: ['canCheckIn', 'canPerformExam', 'canExecuteLaboratory'],
   TECHNICIAN: ['canPerformExam', 'canExecuteLaboratory', 'canApproveResult'],
-  RECEPTION: ['canRegisterPatient', 'canUpdatePatient', 'canManageAppointment', 'canCheckIn'],
+  RECEPTION: [
+    'canRegisterPatient',
+    'canUpdatePatient',
+    'canManageAppointment',
+    'canCheckIn',
+  ],
   ACCOUNTANT: ['canCollectPayment', 'canViewFinancialReports'],
 };

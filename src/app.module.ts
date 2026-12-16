@@ -14,6 +14,7 @@ import { FormsModule } from './modules/forms/presentation/http/forms.module';
 import { ReceptionModule } from './modules/reception/presentation/http/reception.module';
 import { BillingModule } from './modules/billing/presentation/http/billing.module';
 import { ClinicalModule } from './modules/clinical/presentation/http/clinical.module';
+import { WebsiteModule } from './modules/website/presentation/http/website.module';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { ClinicalModule } from './modules/clinical/presentation/http/clinical.mo
     ReceptionModule,
     BillingModule,
     ClinicalModule,
+    WebsiteModule,
   ],
   controllers: [AppController],
   providers: [AppService],
