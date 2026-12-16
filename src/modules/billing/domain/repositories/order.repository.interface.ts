@@ -9,5 +9,7 @@ export interface IOrderRepository {
   saveItem(item: Omit<OrderItem, 'id'> & { id?: string }): Promise<OrderItem>;
   findItemById(itemId: string): Promise<OrderItem | null>;
   deleteItem(itemId: string): Promise<void>;
+  /** Xóa dịch vụ chỉ khi còn PENDING và chưa thu tiền (một câu lệnh, không chạy chồng với thu tiền). Trả về true nếu đã xóa. */
+  deleteUnpaidPendingItem(itemId: string): Promise<boolean>;
   generateOrderCode(): Promise<string>;
 }

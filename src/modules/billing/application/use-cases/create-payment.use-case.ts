@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { DataSource, Not } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import type { IPaymentRepository } from '../../domain/repositories/payment.repository.interface';
 import { OrderOrmEntity } from '../../infrastructure/database/order.entity';
 import { OrderItemOrmEntity } from '../../infrastructure/database/order-item.entity';
@@ -14,7 +14,10 @@ import {
   PAYMENT_STATUS,
 } from '../../../../common/constants/workflow.constants';
 import { nextSequenceCode, todayIsoDate, toShortDate } from '../../../../common/database/sequence.helpers';
-import { canCloseAfterExam, sumOutstanding } from '../../../../common/domain/visit-status.policy';
+import { canCloseAfterExam, hasUnpaidActiveItems, sumOutstanding } from '../../../../common/domain/visit-status.policy';
+
+/** Mọi trạng thái dịch vụ trừ CANCELLED (dịch vụ đã hủy không thu tiền). */
+const UNCANCELLED_ITEM_STATUSES = Object.values(ORDER_ITEM_STATUS).filter((s) => s !== ORDER_ITEM_STATUS.CANCELLED);
 
 export const IPaymentRepositoryToken = 'IPaymentRepository';
 export const IOrderRepositoryToken = 'IOrderRepository';
@@ -27,6 +30,7 @@ export const PAYMENT_MESSAGES = {
   NOTHING_TO_PAY: 'Đơn không còn dịch vụ nào cần thanh toán',
   AMOUNT_MISMATCH: (outstanding: number) =>
     `Số tiền thanh toán phải đúng bằng số tiền còn phải thu (${outstanding.toLocaleString('vi-VN')}đ)`,
+  ORDER_CHANGED: 'Phiếu vừa có thay đổi dịch vụ trong lúc thu tiền, vui lòng tải lại và thu lại.',
 } as const;
 
 /**
@@ -77,18 +81,28 @@ export class CreatePaymentUseCase {
         }),
       );
 
-      // Chỉ đánh dấu đã thu các dịch vụ còn hiệu lực (dịch vụ đã hủy không thu tiền)
-      await manager.update(
+      // Chỉ đánh dấu đã thu đúng những dịch vụ vừa tính tiền. Dịch vụ bác sĩ thêm trong lúc thu
+      // (chưa nằm trong số tiền này) phải giữ "chưa thu"; dịch vụ bị xóa/hủy trong lúc thu thì hủy giao dịch.
+      const chargedIds = items
+        .filter((item) => item.status !== ORDER_ITEM_STATUS.CANCELLED && !item.isPaid)
+        .map((item) => item.id);
+      const marked = await manager.update(
         OrderItemOrmEntity,
-        { orderId: dto.orderId, isPaid: false, status: Not(ORDER_ITEM_STATUS.CANCELLED) },
+        { id: In(chargedIds), isPaid: false, status: In(UNCANCELLED_ITEM_STATUSES) },
         { isPaid: true },
       );
-      await manager.update(OrderOrmEntity, { id: dto.orderId }, { status: ORDER_STATUS.PAID });
+      if ((marked.affected ?? chargedIds.length) !== chargedIds.length) {
+        throw new BadRequestException(PAYMENT_MESSAGES.ORDER_CHANGED);
+      }
+      const itemsAfter = await manager.find(OrderItemOrmEntity, { where: { orderId: dto.orderId } });
+      await manager.update(
+        OrderOrmEntity,
+        { id: dto.orderId },
+        { status: hasUnpaidActiveItems(itemsAfter) ? ORDER_STATUS.PENDING : ORDER_STATUS.PAID },
+      );
 
       // Đã khám xong, chỉ còn chờ thu tiền => thu xong thì kết thúc lượt khám
-      const paidItems = items.map((item) =>
-        item.status === ORDER_ITEM_STATUS.CANCELLED ? item : { ...item, isPaid: true },
-      );
+      const paidItems = itemsAfter;
       const visit = await manager.findOne(PatientVisitOrmEntity, {
         where: { id: order.visitId },
         lock: { mode: 'pessimistic_write' },

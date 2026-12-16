@@ -40,6 +40,7 @@ describe('DeleteOrderItemUseCase', () => {
       findById: jest.fn(async () => mockOrder),
       findItemById: jest.fn(async (id) => mockOrder.items.find(i => i.id === id)),
       deleteItem: jest.fn(async () => {}),
+      deleteUnpaidPendingItem: jest.fn(async () => true),
       save: jest.fn(async (order) => order),
     };
 
@@ -77,7 +78,7 @@ describe('DeleteOrderItemUseCase', () => {
 
     const result = await deleteOrderItemUseCase.execute('order-1', 'item-1');
 
-    expect(mockOrderRepository.deleteItem).toHaveBeenCalledWith('item-1');
+    expect(mockOrderRepository.deleteUnpaidPendingItem).toHaveBeenCalledWith('item-1');
     expect(mockOrderRepository.save).toHaveBeenCalledWith(
       expect.objectContaining({
         id: 'order-1',
@@ -129,6 +130,16 @@ describe('DeleteOrderItemUseCase', () => {
     await expect(
       deleteOrderItemUseCase.execute('order-1', 'item-1')
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('refuses when the cashier collects the item between the check and the delete (race)', async () => {
+    // Lúc đọc: chưa thu. Thu ngân thu tiền ngay sau đó → câu lệnh xóa có điều kiện không xóa được dòng nào
+    mockOrderRepository.findById.mockResolvedValue(mockOrder);
+    mockOrderRepository.findItemById.mockResolvedValue({ id: 'item-1', orderId: 'order-1', status: ORDER_ITEM_STATUS.PENDING, isPaid: false });
+    mockOrderRepository.deleteUnpaidPendingItem.mockResolvedValueOnce(false);
+
+    await expect(deleteOrderItemUseCase.execute('order-1', 'item-1')).rejects.toThrow('vừa được thu tiền');
+    expect(mockOrderRepository.save).not.toHaveBeenCalled();
   });
 
   it('should update visit status to ALL_SERVICES_DONE when deleting the last uncompleted item and remaining items are fully completed', async () => {

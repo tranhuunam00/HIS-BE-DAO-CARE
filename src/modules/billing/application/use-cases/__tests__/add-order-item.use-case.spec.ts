@@ -157,11 +157,11 @@ describe('AddOrderItemUseCase - Pricing Effective Date', () => {
   it('records the examining doctor on a clinical exam item (so the patient returns to that doctor after CLS)', async () => {
     jest.useRealTimers();
     mockVisitRepository.findOne.mockResolvedValue({ ...mockVisit, status: PATIENT_VISIT_STATUS.IN_CLINICAL_EXAM, currentDoctorId: 'doc-1' });
-    mockServiceRepository.findOne.mockResolvedValue({ id: 'svc-exam', category: 'EXAMINATION', prices: [] });
+    mockServiceRepository.findOne.mockResolvedValue({ id: 'svc-exam', category: 'EXAMINATION', prices: [{ priceType: 'LISTED', amount: 150000, effectiveDate: '2026-01-01' }] });
     await addOrderItemUseCase.execute('order-1', { serviceId: 'svc-exam' });
     expect(mockOrderRepository.saveItem).toHaveBeenLastCalledWith(expect.objectContaining({ performedById: 'doc-1' }));
 
-    mockServiceRepository.findOne.mockResolvedValue({ id: 'svc-lab', category: 'LAB_TEST', prices: [] });
+    mockServiceRepository.findOne.mockResolvedValue({ id: 'svc-lab', category: 'LAB_TEST', prices: [{ priceType: 'LISTED', amount: 40000, effectiveDate: '2026-01-01' }] });
     await addOrderItemUseCase.execute('order-1', { serviceId: 'svc-lab' });
     expect(mockOrderRepository.saveItem.mock.calls.at(-1)[0]).not.toHaveProperty('performedById');
   });

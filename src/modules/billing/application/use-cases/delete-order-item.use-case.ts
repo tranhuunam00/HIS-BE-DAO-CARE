@@ -42,8 +42,11 @@ export class DeleteOrderItemUseCase {
       throw new BadRequestException('Không thể xóa dịch vụ đã được thu tiền (thanh toán).');
     }
 
-    // Delete item
-    await this.orderRepository.deleteItem(itemId);
+    // Xóa có điều kiện trong một câu lệnh: nếu thu ngân vừa thu tiền dịch vụ này thì không xóa
+    const deleted = await this.orderRepository.deleteUnpaidPendingItem(itemId);
+    if (!deleted) {
+      throw new BadRequestException('Dịch vụ vừa được thu tiền hoặc đã bắt đầu thực hiện, không thể xóa. Tải lại phiếu.');
+    }
 
     // Recalculate order total amount
     const updatedOrder = await this.orderRepository.findById(orderId);

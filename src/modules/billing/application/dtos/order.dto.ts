@@ -21,7 +21,8 @@ export class AddOrderItemDto {
   @Min(1)
   quantity?: number;
 
-  @ApiPropertyOptional({ description: 'Giá tiền của dịch vụ' })
+  /** @deprecated Bỏ qua: giá luôn lấy theo bảng giá niêm yết của dịch vụ. Giữ trường để client cũ không bị lỗi. */
+  @ApiPropertyOptional({ description: 'Không dùng: giá lấy theo bảng giá niêm yết của dịch vụ', deprecated: true })
   @IsOptional()
   @IsNumber()
   price?: number;

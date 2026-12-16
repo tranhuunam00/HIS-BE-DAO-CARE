@@ -11,8 +11,23 @@ import {
   ORDER_STATUS,
   PATIENT_VISIT_STATUS,
   PAYMENT_STATUS,
+  SERVICE_CATEGORY,
 } from '../../../../common/constants/workflow.constants';
 import { nextSequenceCode, todayIsoDate, toShortDate } from '../../../../common/database/sequence.helpers';
+import { MedicalRecordOrmEntity } from '../../../clinical/infrastructure/database/medical-record.entity';
+
+/** Lượt khám ở các trạng thái này nghĩa là bác sĩ đã nhận khám: tiền khám đã sử dụng, không hoàn. */
+export const EXAM_STARTED_VISIT_STATUSES: string[] = [
+  PATIENT_VISIT_STATUS.IN_CLINICAL_EXAM,
+  PATIENT_VISIT_STATUS.CLINICAL_EXAM_DONE,
+  PATIENT_VISIT_STATUS.WAITING_SERVICE,
+  PATIENT_VISIT_STATUS.IN_SERVICE,
+  PATIENT_VISIT_STATUS.ALL_SERVICES_DONE,
+  PATIENT_VISIT_STATUS.WAITING_RESULTS,
+  PATIENT_VISIT_STATUS.WAITING_CONCLUSION,
+  PATIENT_VISIT_STATUS.IN_CONCLUSION,
+  PATIENT_VISIT_STATUS.COMPLETED,
+];
 
 @Injectable()
 export class RefundOrderUseCase {
@@ -66,6 +81,22 @@ export class RefundOrderUseCase {
           throw new BadRequestException(
             `Dịch vụ ${item.service?.name || ''} đã được hủy/hoàn tiền trước đó`,
           );
+        }
+        // Chỉ hoàn số tiền đã thực thu
+        if (!item.isPaid) {
+          throw new BadRequestException(
+            `Dịch vụ ${item.service?.name || ''} chưa được thu tiền, không có gì để hoàn`,
+          );
+        }
+      }
+
+      // Tiền khám: mục khám ở trạng thái "chờ" tới lúc kết luận, nên phải xét lượt khám.
+      // Bác sĩ đã nhận khám (hoặc đã ghi bệnh án) thì dịch vụ khám đã được sử dụng.
+      if (itemsToRefund.some((item) => item.service?.category === SERVICE_CATEGORY.EXAMINATION) && order.visitId) {
+        const visitNow = await manager.findOne(PatientVisitOrmEntity, { where: { id: order.visitId } });
+        const hasRecord = await manager.exists(MedicalRecordOrmEntity, { where: { visitId: order.visitId } });
+        if ((visitNow && EXAM_STARTED_VISIT_STATUSES.includes(visitNow.status)) || hasRecord) {
+          throw new BadRequestException('Bác sĩ đã khám cho bệnh nhân, không hoàn tiền khám.');
         }
       }
 

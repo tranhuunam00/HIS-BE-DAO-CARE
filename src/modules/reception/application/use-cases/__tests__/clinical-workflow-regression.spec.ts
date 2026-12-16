@@ -497,7 +497,13 @@ describe('Clinical workflow regression from BE HTML flow', () => {
         find: jest.fn(async () => items),
         create: jest.fn((_entity: unknown, data: any) => data),
         save: jest.fn(async () => savedPayment),
-        update: jest.fn(async () => ({ affected: 1 })),
+        // đánh dấu đã thu đúng các dòng được tính tiền (WHERE id IN …)
+        update: jest.fn(async (_entity: unknown, where: any, patch: any) => {
+          const ids: string[] = where?.id?.value ?? [];
+          const hit = (items as any[]).filter((i) => ids.includes(i.id) && !i.isPaid);
+          hit.forEach((i) => Object.assign(i, patch));
+          return { affected: ids.length ? hit.length : 1 };
+        }),
       };
       const dataSource = { transaction: jest.fn(async (cb: any) => cb(manager)) };
       const paymentRepository = { findById: jest.fn(async () => savedPayment) };
@@ -520,7 +526,7 @@ describe('Clinical workflow regression from BE HTML flow', () => {
       );
       expect(manager.update).toHaveBeenCalledWith(
         expect.anything(),
-        expect.objectContaining({ orderId: 'order-1', isPaid: false }),
+        expect.objectContaining({ id: expect.objectContaining({ _value: ['item-1'] }), isPaid: false }),
         { isPaid: true },
       );
       expect(visitRepository.save).not.toHaveBeenCalled();

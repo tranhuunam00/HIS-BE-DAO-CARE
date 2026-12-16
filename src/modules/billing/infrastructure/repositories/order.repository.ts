@@ -1,5 +1,5 @@
 import { nextSequenceCode, todayIsoDate, toShortDate } from '../../../../common/database/sequence.helpers';
-import { CODE_PREFIX } from '../../../../common/constants/workflow.constants';
+import { CODE_PREFIX, ORDER_ITEM_STATUS } from '../../../../common/constants/workflow.constants';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -153,6 +153,11 @@ export class OrderRepository implements IOrderRepository {
 
   async deleteItem(itemId: string): Promise<void> {
     await this.itemRepository.delete(itemId);
+  }
+
+  async deleteUnpaidPendingItem(itemId: string): Promise<boolean> {
+    const result = await this.itemRepository.delete({ id: itemId, isPaid: false, status: ORDER_ITEM_STATUS.PENDING });
+    return (result.affected ?? 0) > 0;
   }
 
   async generateOrderCode(): Promise<string> {

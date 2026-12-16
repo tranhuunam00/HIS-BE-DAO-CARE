@@ -175,6 +175,12 @@ describe('Pricing History and Billing Flow Integration Test', () => {
       deleteItem: jest.fn(async (itemId: string) => {
         orderItemsDb = orderItemsDb.filter((i) => i.id !== itemId);
       }),
+      deleteUnpaidPendingItem: jest.fn(async (itemId: string) => {
+        const target = orderItemsDb.find((i) => i.id === itemId && !i.isPaid && i.status === 'PENDING');
+        if (!target) return false;
+        orderItemsDb = orderItemsDb.filter((i) => i.id !== itemId);
+        return true;
+      }),
       findItemById: jest.fn(async (itemId: string) => {
         return orderItemsDb.find((i) => i.id === itemId) || null;
       }),
@@ -226,11 +232,17 @@ describe('Pricing History and Billing Flow Integration Test', () => {
           orderDb = { ...orderDb, ...patch } as Order;
         }
         if (entity === OrderItemOrmEntity) {
-          orderItemsDb = orderItemsDb.map((item) =>
-            item.orderId === criteria.orderId && !item.isPaid && item.status !== ORDER_ITEM_STATUS.CANCELLED
-              ? Object.assign(Object.create(Object.getPrototypeOf(item)), item, { isPaid: patch.isPaid })
-              : item,
-          );
+          // UPDATE … WHERE id IN (đã tính tiền) AND is_paid = false AND status <> CANCELLED
+          const ids: string[] | undefined = criteria.id?.value;
+          let affected = 0;
+          orderItemsDb = orderItemsDb.map((item) => {
+            const hit = (ids ? ids.includes(item.id) : item.orderId === criteria.orderId)
+              && !item.isPaid && item.status !== ORDER_ITEM_STATUS.CANCELLED;
+            if (!hit) return item;
+            affected++;
+            return Object.assign(Object.create(Object.getPrototypeOf(item)), item, { isPaid: patch.isPaid });
+          });
+          return { affected };
         }
         return { affected: 1 };
       }),
@@ -515,7 +527,7 @@ describe('Pricing History and Billing Flow Integration Test', () => {
       jest.useRealTimers();
     });
 
-    it('returns default price of 0 if there are no prices configured at all', async () => {
+    it('refuses to order a service that has no listed price (never charges 0đ silently)', async () => {
       // Force pricesDb to be empty (mocking no configured prices)
       pricesDb = [];
 
@@ -523,12 +535,25 @@ describe('Pricing History and Billing Flow Integration Test', () => {
       jest.useFakeTimers().setSystemTime(targetDate);
       orderDb.createdAt = targetDate;
 
-      const orderState = await addOrderItemUseCase.execute(orderDb.id, {
-        serviceId: serviceDb.id,
-        quantity: 1,
-      });
+      await expect(
+        addOrderItemUseCase.execute(orderDb.id, { serviceId: serviceDb.id, quantity: 1 }),
+      ).rejects.toThrow('chưa có giá niêm yết');
+      expect(orderItemsDb).toHaveLength(0);
+      jest.useRealTimers();
+    });
 
-      expect(orderState.items![0].price).toBe(0);
+    it('ignores a price sent by the client and charges the listed price', async () => {
+      const targetDate = new Date('2026-06-20T10:00:00');
+      jest.useFakeTimers().setSystemTime(targetDate);
+      orderDb.createdAt = targetDate;
+      await upsertServicePricesUseCase.execute(serviceDb.id, {
+        prices: [{ priceType: 'LISTED', amount: 120000, effectiveDate: '2026-06-01' }],
+      } as any);
+
+      const orderState = await addOrderItemUseCase.execute(orderDb.id, { serviceId: serviceDb.id, quantity: 1, price: 0 });
+      expect(orderState.items!.at(-1)!.price).toBe(120000);
+      const negative = await addOrderItemUseCase.execute(orderDb.id, { serviceId: serviceDb.id, quantity: 1, price: -500000 });
+      expect(negative.items!.at(-1)!.price).toBe(120000);
       jest.useRealTimers();
     });
 

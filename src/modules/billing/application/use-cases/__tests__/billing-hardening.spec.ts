@@ -32,10 +32,17 @@ function makePaymentHarness(
       metadata: { tablePath: 'his.payments', findColumnWithPropertyName: () => ({ databaseName: 'payment_code' }) },
     })),
     findOne: jest.fn(async (entity: unknown) => (entity === PatientVisitOrmEntity ? visit : order)),
-    find: jest.fn(async () => items),
+    find: jest.fn(async () => items.map((i) => ({ ...i }))),
     create: jest.fn((_entity: unknown, data: any) => data),
     save: jest.fn(async (data: any) => ({ id: 'payment-1', ...data })),
-    update: jest.fn(async () => ({ affected: 1 })),
+    // Giả lập UPDATE … WHERE id IN (…) AND is_paid = false: chỉ đánh dấu các dòng còn tồn tại, trả về số dòng
+    update: jest.fn(async (entity: unknown, where: any, patch: any) => {
+      if (entity !== OrderItemOrmEntity) return { affected: 1 };
+      const ids: string[] = where.id?.value ?? [];
+      const hit = items.filter((i) => ids.includes(i.id) && !i.isPaid && i.status !== ORDER_ITEM_STATUS.CANCELLED);
+      hit.forEach((i) => Object.assign(i, patch));
+      return { affected: hit.length };
+    }),
   };
   const dataSource = { transaction: jest.fn(async (cb: any) => cb(manager)) };
   const paymentRepository = {
@@ -66,8 +73,35 @@ describe('Billing hardening', () => {
       expect(manager.save).toHaveBeenCalledWith(expect.objectContaining({ amount: 100000, paymentCode: expect.stringMatching(/^PAY\d{6}-0003$/) }));
       expect(manager.update).toHaveBeenCalledWith(OrderOrmEntity, { id: 'order-1' }, { status: ORDER_STATUS.PAID });
       const itemUpdate = manager.update.mock.calls.find((call: any[]) => call[0] === OrderItemOrmEntity);
-      expect(itemUpdate?.[1]).toEqual(expect.objectContaining({ orderId: 'order-1', isPaid: false }));
-      expect(itemUpdate?.[1].status).toBeDefined(); // loại dịch vụ đã hủy
+      // chỉ đánh dấu đúng dịch vụ vừa tính tiền (không phải "mọi dịch vụ chưa thu" của phiếu)
+      expect(itemUpdate?.[1].id.value).toEqual(['item-1']);
+      expect(itemUpdate?.[1].isPaid).toBe(false);
+      expect(itemUpdate?.[1].status.value).not.toContain(ORDER_ITEM_STATUS.CANCELLED);
+    });
+
+    it('leaves an item the doctor adds while the cashier is collecting unpaid, and keeps the order PENDING', async () => {
+      const items = [item()];
+      const { useCase, manager } = makePaymentHarness(items);
+      // Lần đọc thứ 2 (sau khi đánh dấu) thấy thêm dịch vụ bác sĩ vừa chỉ định, chưa nằm trong số tiền đã thu
+      manager.find
+        .mockImplementationOnce(async () => items.map((i) => ({ ...i })))
+        .mockImplementationOnce(async () => [...items.map((i) => ({ ...i })), item({ id: 'item-new', price: 250000 })]);
+
+      await useCase.execute({ orderId: 'order-1', amount: 100000, paymentMethod: PAYMENT_METHOD.CASH });
+
+      expect(manager.save).toHaveBeenCalledWith(expect.objectContaining({ amount: 100000 }));
+      expect(manager.update).toHaveBeenCalledWith(OrderOrmEntity, { id: 'order-1' }, { status: ORDER_STATUS.PENDING });
+      const itemUpdate = manager.update.mock.calls.find((call: any[]) => call[0] === OrderItemOrmEntity);
+      expect(itemUpdate?.[1].id.value).not.toContain('item-new');
+    });
+
+    it('aborts (rolls back) when a charged item was deleted while collecting', async () => {
+      const items = [item(), item({ id: 'item-2', price: 50000 })];
+      const { useCase, manager } = makePaymentHarness(items);
+      manager.update.mockImplementationOnce(async () => ({ affected: 1 })); // item-2 đã bị xóa → chỉ 1/2 dòng
+      await expect(
+        useCase.execute({ orderId: 'order-1', amount: 150000, paymentMethod: PAYMENT_METHOD.CASH }),
+      ).rejects.toThrow(PAYMENT_MESSAGES.ORDER_CHANGED);
     });
 
     it('closes a visit that was only waiting for the exam fee once everything is paid', async () => {
@@ -227,7 +261,7 @@ describe('Billing hardening', () => {
         patientId: 'patient-1',
         status: ORDER_STATUS.PAID,
         totalAmount: 100000,
-        items: [{ id: 'item-1', status: ORDER_ITEM_STATUS.PENDING, price: 100000, quantity: 1 }],
+        items: [{ id: 'item-1', status: ORDER_ITEM_STATUS.PENDING, isPaid: true, price: 100000, quantity: 1 }],
       };
       const manager = {
         findOne: jest.fn(async () => paidOrder),
@@ -254,6 +288,54 @@ describe('Billing hardening', () => {
         expect.objectContaining({ paymentCode: expect.stringMatching(/^PAY\d{6}-0005$/), amount: -100000 }),
       );
       expect(result.status).toBe(ORDER_STATUS.CANCELLED);
+    });
+
+    const refundHarness = (orderItems: any[], visitStatus: string, hasRecord = false) => {
+      const paidOrder = {
+        id: 'order-1', orderCode: 'ORD261215-0001', visitId: 'visit-1', patientId: 'patient-1',
+        status: ORDER_STATUS.PAID, totalAmount: 250000, items: orderItems,
+      };
+      const manager = {
+        findOne: jest.fn(async (entity: unknown) => (entity === PatientVisitOrmEntity ? { id: 'visit-1', status: visitStatus } : paidOrder)),
+        findOneOrFail: jest.fn(async () => paidOrder),
+        exists: jest.fn(async () => hasRecord),
+        query: jest.fn(async (sql: string) => (sql.includes('MAX(') ? [{ max: 0 }] : [])),
+        getRepository: jest.fn(() => ({
+          metadata: { tablePath: 'his.payments', findColumnWithPropertyName: () => ({ databaseName: 'payment_code' }) },
+        })),
+        create: jest.fn((_e: unknown, d: any) => d),
+        save: jest.fn(async (d: any) => d),
+      };
+      const useCase = new RefundOrderUseCase({ transaction: jest.fn(async (cb: any) => cb(manager)) } as any);
+      return { useCase, manager };
+    };
+    const examItem = { id: 'exam', status: ORDER_ITEM_STATUS.PENDING, isPaid: true, price: 150000, quantity: 1, service: { name: 'Khám nội', category: 'EXAMINATION' } };
+    const labItem = { id: 'lab', status: ORDER_ITEM_STATUS.PENDING, isPaid: true, price: 100000, quantity: 1, service: { name: 'Glucose', category: 'LAB_TEST' } };
+
+    it('refuses to refund an item that was never paid', async () => {
+      const { useCase, manager } = refundHarness([{ ...labItem, isPaid: false }], PATIENT_VISIT_STATUS.WAITING_SERVICE);
+      await expect(useCase.execute('order-1', { itemIds: ['lab'], paymentMethod: PAYMENT_METHOD.CASH } as any)).rejects.toThrow('chưa được thu tiền');
+      expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the doctor is examining', PATIENT_VISIT_STATUS.IN_CLINICAL_EXAM, false],
+      ['the patient is in CLS after the exam', PATIENT_VISIT_STATUS.WAITING_SERVICE, false],
+      ['the doctor already wrote the medical record', PATIENT_VISIT_STATUS.PENDING_PAYMENT, true],
+    ])('refuses to refund the exam fee once %s (the exam item stays PENDING until conclusion)', async (_l, status, hasRecord) => {
+      const { useCase, manager } = refundHarness([examItem, labItem], status, hasRecord);
+      await expect(useCase.execute('order-1', { itemIds: ['exam'], paymentMethod: PAYMENT_METHOD.CASH } as any)).rejects.toThrow('không hoàn tiền khám');
+      expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it('still refunds the exam fee when the patient leaves before seeing the doctor, and unperformed CLS any time', async () => {
+      const early = refundHarness([{ ...examItem }, { ...labItem }], PATIENT_VISIT_STATUS.WAITING_CLINICAL_EXAM);
+      await early.useCase.execute('order-1', { itemIds: ['exam'], paymentMethod: PAYMENT_METHOD.CASH } as any);
+      expect(early.manager.save).toHaveBeenCalledWith(expect.objectContaining({ amount: -150000 }));
+
+      const cls = refundHarness([{ ...examItem }, { ...labItem }], PATIENT_VISIT_STATUS.WAITING_SERVICE);
+      await cls.useCase.execute('order-1', { itemIds: ['lab'], paymentMethod: PAYMENT_METHOD.CASH } as any);
+      expect(cls.manager.save).toHaveBeenCalledWith(expect.objectContaining({ amount: -100000 }));
     });
   });
 });

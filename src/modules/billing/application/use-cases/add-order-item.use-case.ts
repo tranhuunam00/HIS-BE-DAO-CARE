@@ -48,12 +48,11 @@ export class AddOrderItemUseCase {
     }
 
     const quantity = dto.quantity || 1;
-    let price = 0;
-    if (dto.price !== undefined) {
-      price = dto.price;
-    } else {
-      price = this.getActivePriceAtDate(service.prices || [], order.createdAt || new Date());
+    // Giá luôn lấy từ bảng giá của dịch vụ (giá niêm yết = giá thu); không nhận giá do client gửi lên
+    if (!service.prices || service.prices.length === 0) {
+      throw new BadRequestException(`Dịch vụ "${service.name}" chưa có giá niêm yết, chưa thể chỉ định.`);
     }
+    const price = this.getActivePriceAtDate(service.prices, order.createdAt || new Date());
 
     // Dịch vụ khám lâm sàng: ghi nhận bác sĩ đang khám để sau CLS điều phối bệnh nhân về đúng bác sĩ/phòng khám
     const examDoctorId =
