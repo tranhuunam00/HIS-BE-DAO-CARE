@@ -10,9 +10,9 @@ describe('keyed throttler helpers', () => {
     expect(loginThrottleKey({ ip: '1.2.3.4', body: {} })).toBe('1.2.3.4');
   });
 
-  it('prefers the forwarded client IP', () => {
-    expect(requestIp({ ips: ['9.9.9.9', '10.0.0.1'], ip: '10.0.0.1' })).toBe('9.9.9.9');
+  it('uses the client IP Express resolved behind the proxy', () => {
     expect(requestIp({ ip: '5.5.5.5' })).toBe('5.5.5.5');
+    expect(requestIp({})).toBe('unknown');
   });
 
   it('skips throttling only for authenticated staff', () => {

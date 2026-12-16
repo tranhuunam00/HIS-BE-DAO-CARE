@@ -2,9 +2,8 @@ import { ExecutionContext, Injectable } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { PATIENT_ROLE_NAME } from '../../modules/auth/domain/constants/auth.constants';
 
-/** IP thật của client (ưu tiên X-Forwarded-For khi app chạy sau proxy). */
+/** IP thật của client: req.ip đã được Express tính theo 'trust proxy' (xem common/http/trust-proxy.ts). */
 export function requestIp(req: Record<string, any>): string {
-  if (Array.isArray(req.ips) && req.ips.length > 0) return String(req.ips[0]);
   return String(req.ip ?? 'unknown');
 }
 

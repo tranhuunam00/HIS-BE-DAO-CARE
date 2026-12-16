@@ -5,6 +5,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
+import { resolveTrustProxy } from './common/http/trust-proxy';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -12,6 +13,9 @@ async function bootstrap() {
   app.useBodyParser('json', { limit: '2mb' });
 
   // Thiết lập tiền tố API toàn cục
+  // IP thật của người dùng khi chạy sau nginx (giới hạn đăng nhập, giới hạn IP, nhật ký)
+  app.set('trust proxy', resolveTrustProxy(process.env.TRUST_PROXY));
+
   app.setGlobalPrefix('api/v1');
 
   // Middlewares bảo mật

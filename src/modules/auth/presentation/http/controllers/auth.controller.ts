@@ -36,11 +36,9 @@ export class AuthController {
     private readonly createAuditLogUseCase: CreateAuditLogUseCase,
   ) {}
 
+  /** IP thật (Express đã tính theo 'trust proxy'); không đọc thẳng X-Forwarded-For vì client tự gửi được. */
   private clientIp(req: Request): string | undefined {
-    const forwardedFor = req.headers['x-forwarded-for'];
-    return Array.isArray(forwardedFor)
-      ? forwardedFor[0]
-      : forwardedFor?.split(',')[0]?.trim() || req.ip;
+    return req.ip;
   }
 
   @Post('register')
