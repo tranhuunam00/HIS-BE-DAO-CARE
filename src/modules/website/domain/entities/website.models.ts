@@ -136,6 +136,10 @@ export interface StaffPublicProfile {
   familyCapacity: number | null;
   isAcceptingFamilies: boolean;
   isListed: boolean;
+  /** Đã được Nhân sự duyệt (hồ sơ cá nhân trang 60–61) */
+  specialtyLevel?: string | null;
+  specialtyGroup?: string | null;
+  focusAreas?: string[];
 }
 
 export interface BranchPublicProfile {

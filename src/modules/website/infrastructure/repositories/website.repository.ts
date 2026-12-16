@@ -185,6 +185,9 @@ const toStaffProfile = (
   familyCapacity: o.familyCapacity,
   isAcceptingFamilies: o.isAcceptingFamilies,
   isListed: o.isListed,
+  specialtyLevel: o.specialtyLevel,
+  specialtyGroup: o.specialtyGroup,
+  focusAreas: o.focusAreas ?? [],
 });
 
 const toBranchProfile = (

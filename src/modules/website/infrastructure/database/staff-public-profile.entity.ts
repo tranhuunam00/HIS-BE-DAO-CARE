@@ -45,6 +45,47 @@ export class StaffPublicProfileOrmEntity {
   @Column({ name: 'is_listed', type: 'boolean', default: true })
   isListed: boolean;
 
+  /** Trình độ chuyên khoa: CKI | CKII | BSNT (đã duyệt) */
+  @Column({
+    name: 'specialty_level',
+    type: 'varchar',
+    length: 10,
+    nullable: true,
+  })
+  specialtyLevel: string | null;
+
+  @Column({
+    name: 'training_institution',
+    type: 'varchar',
+    length: 200,
+    nullable: true,
+  })
+  trainingInstitution: string | null;
+
+  @Column({ name: 'graduation_year', type: 'integer', nullable: true })
+  graduationYear: number | null;
+
+  /** Nhóm chuyên khoa (12 nhóm dùng chung, đã duyệt) */
+  @Column({
+    name: 'specialty_group',
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+  })
+  specialtyGroup: string | null;
+
+  /** Chuyên khoa sâu, tối đa 3 (đã duyệt) */
+  @Column({ name: 'focus_areas', type: 'jsonb', default: () => "'[]'" })
+  focusAreas: string[];
+
+  /** Nơi làm việc khác: kiêm nhiệm, ngoài giờ */
+  @Column({ name: 'other_workplaces', type: 'jsonb', default: () => "'[]'" })
+  otherWorkplaces: {
+    name: string;
+    role?: string | null;
+    schedule?: string | null;
+  }[];
+
   @UpdateDateColumn({ name: 'updated_at' })
   updatedAt: Date;
 }

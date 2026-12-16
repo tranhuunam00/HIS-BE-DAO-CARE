@@ -15,6 +15,7 @@ import { ReceptionModule } from './modules/reception/presentation/http/reception
 import { BillingModule } from './modules/billing/presentation/http/billing.module';
 import { ClinicalModule } from './modules/clinical/presentation/http/clinical.module';
 import { WebsiteModule } from './modules/website/presentation/http/website.module';
+import { CareModule } from './modules/care/presentation/http/care.module';
 
 @Module({
   imports: [
@@ -48,6 +49,7 @@ import { WebsiteModule } from './modules/website/presentation/http/website.modul
     BillingModule,
     ClinicalModule,
     WebsiteModule,
+    CareModule,
   ],
   controllers: [AppController],
   providers: [AppService],

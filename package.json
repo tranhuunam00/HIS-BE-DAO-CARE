@@ -19,6 +19,7 @@
     "migration:run-named": "ts-node src/infrastructure/database/run-named-migrations.ts",
     "migration:revert": "npm run typeorm -- migration:revert -d src/infrastructure/database/data-source.ts",
     "db:seed": "ts-node src/infrastructure/database/seeds/initial-data.seed.ts",
+    "seed:care-demo": "ts-node src/infrastructure/database/seeds/care-demo.seed.ts",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",

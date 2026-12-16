@@ -831,6 +831,14 @@ export class PublicDoctorDto {
   @ApiProperty({ nullable: true }) bio: string | null;
   @ApiProperty({ type: [String] }) languages: string[];
   @ApiProperty({ type: [String] }) expertise: string[];
+  @ApiProperty({
+    nullable: true,
+    description: 'Trình độ chuyên khoa: CKI | CKII | BSNT',
+  })
+  specialtyLevel: string | null;
+  @ApiProperty({ nullable: true }) specialtyGroup: string | null;
+  @ApiProperty({ type: [String], description: 'Chuyên khoa sâu (tối đa 3)' })
+  focusAreas: string[];
   @ApiProperty({ nullable: true }) yearsOfExperience: number | null;
   @ApiProperty() activeHouseholds: number;
   @ApiProperty({ nullable: true }) familyCapacity: number | null;

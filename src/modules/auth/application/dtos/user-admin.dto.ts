@@ -313,3 +313,14 @@ export class ManagedUserResponseDto {
   @ApiProperty()
   updatedAt: Date;
 }
+
+export class ChangeOwnPasswordDto {
+  @ApiProperty({ description: 'Mật khẩu hiện tại' })
+  @IsString()
+  currentPassword: string;
+
+  @ApiProperty({ description: 'Mật khẩu mới (tối thiểu 6 ký tự)' })
+  @IsString()
+  @MinLength(6)
+  newPassword: string;
+}

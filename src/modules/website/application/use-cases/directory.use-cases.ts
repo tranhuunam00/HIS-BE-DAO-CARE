@@ -86,6 +86,9 @@ function buildDoctor(
     bio: profile?.bio ?? null,
     languages: profile?.languages ?? [],
     expertise: profile?.expertise ?? [],
+    specialtyLevel: profile?.specialtyLevel ?? null,
+    specialtyGroup: profile?.specialtyGroup ?? null,
+    focusAreas: profile?.focusAreas ?? [],
     yearsOfExperience: yearsOfExperience(
       profile?.practiceSinceYear,
       currentYear,

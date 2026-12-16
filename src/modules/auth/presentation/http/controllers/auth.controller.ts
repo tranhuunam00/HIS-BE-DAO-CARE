@@ -10,6 +10,8 @@ import { AUDIT_LOG_ACTION, AUDIT_LOG_MODULE, PATIENT_ROLE_NAME } from '../../../
 import { RefreshTokenUseCase } from '../../../application/use-cases/refresh-token.use-case';
 import { LogoutUseCase } from '../../../application/use-cases/logout.use-case';
 import { GetCurrentUserUseCase } from '../../../application/use-cases/get-current-user.use-case';
+import { ChangeOwnPasswordUseCase } from '../../../application/use-cases/change-own-password.use-case';
+import { ChangeOwnPasswordDto } from '../../../application/dtos/user-admin.dto';
 import { LoginDto } from '../../../application/dtos/login.dto';
 import { GoogleLoginDto, GoogleLoginResponseDto } from '../../../application/dtos/google-login.dto';
 import { RegisterDto } from '../../../application/dtos/register.dto';
@@ -19,6 +21,14 @@ import { JwtRefreshGuard } from '../guards/jwt-refresh.guard';
 import { PermissionsGuard } from '../guards/permissions.guard';
 import { RequirePermissions } from '../decorators/require-permissions.decorator';
 import type { Request } from 'express';
+
+/** Thông tin người dùng JwtAuthGuard gắn vào request. */
+interface JwtUser {
+  sub: string;
+  username?: string;
+  email?: string;
+  roleName?: string;
+}
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { LoginThrottlerGuard } from '../../../../../common/guards/keyed-throttler.guards';
 
@@ -34,6 +44,7 @@ export class AuthController {
     private readonly getCurrentUserUseCase: GetCurrentUserUseCase,
     private readonly patientRegisterUseCase: PatientRegisterUseCase,
     private readonly createAuditLogUseCase: CreateAuditLogUseCase,
+    private readonly changeOwnPasswordUseCase: ChangeOwnPasswordUseCase,
   ) {}
 
   /** IP thật (Express đã tính theo 'trust proxy'); không đọc thẳng X-Forwarded-For vì client tự gửi được. */
@@ -147,5 +158,26 @@ export class AuthController {
   async getMe(@Req() req: Request) {
     const user = (req as any).user;
     return await this.getCurrentUserUseCase.execute(user?.sub);
+  }
+
+  @Post('change-password')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Tự đổi mật khẩu (cần mật khẩu hiện tại)' })
+  @ApiResponse({ status: 204, description: 'Đổi mật khẩu thành công' })
+  @ApiResponse({ status: 401, description: 'Mật khẩu hiện tại không đúng' })
+  async changePassword(@Req() req: Request, @Body() dto: ChangeOwnPasswordDto): Promise<void> {
+    const user = (req as Request & { user: JwtUser }).user;
+    await this.changeOwnPasswordUseCase.execute(user.sub, dto.currentPassword, dto.newPassword);
+    await this.createAuditLogUseCase.execute({
+      userId: user.sub,
+      userName: user.username ?? user.email,
+      userRole: user.roleName,
+      action: AUDIT_LOG_ACTION.CHANGE_OWN_PASSWORD,
+      module: AUDIT_LOG_MODULE.AUTH,
+      description: 'Người dùng tự đổi mật khẩu',
+      ipAddress: this.clientIp(req),
+    });
   }
 }
