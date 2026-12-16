@@ -19,9 +19,14 @@ async function bootstrap() {
   app.use(cookieParser());
 
   // Cấu hình CORS
-  const corsWhitelist = (process.env.CORS_ORIGIN_WHITELIST || '').split(',');
+  // Production: CORS_ORIGIN_WHITELIST=https://dcare.home-care.vn,http://localhost
+  // (http://localhost = app Android Capacitor). Để trống = cho phép mọi origin.
+  const corsWhitelist = (process.env.CORS_ORIGIN_WHITELIST || '')
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
   app.enableCors({
-    origin: corsWhitelist.length > 0 && corsWhitelist[0] ? corsWhitelist : true,
+    origin: corsWhitelist.length > 0 ? corsWhitelist : true,
     credentials: true,
   });
 
