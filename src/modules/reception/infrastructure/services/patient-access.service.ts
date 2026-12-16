@@ -25,6 +25,38 @@ export interface PatientContactInfo {
   phone?: string | null;
 }
 
+/** Trường hồ sơ nhân viên được phép trả cho tài khoản bệnh nhân. */
+const PUBLIC_STAFF_FIELDS = ['id', 'fullName', 'title', 'academicTitle', 'degree', 'avatarUrl', 'gender'] as const;
+
+/** Các quan hệ nhân viên gắn trong lượt khám / lịch hẹn cần ẩn thông tin cá nhân. */
+const STAFF_RELATION_KEYS = ['doctor', 'currentDoctor', 'currentNurse', 'performedBy', 'createdBy'] as const;
+
+/** Rút gọn hồ sơ nhân viên: bỏ CCCD, SĐT, email, địa chỉ, ngày sinh, tài khoản... */
+export function toPublicStaffRef(staff: any): any {
+  if (!staff || typeof staff !== 'object') return staff ?? null;
+  const out: Record<string, unknown> = {};
+  for (const key of PUBLIC_STAFF_FIELDS) {
+    if (key in staff) out[key] = staff[key] ?? null;
+  }
+  return out;
+}
+
+/**
+ * Bản sao của lượt khám / lịch hẹn đã rút gọn mọi quan hệ nhân viên (kể cả appointment.doctor lồng bên trong).
+ * Dùng cho phản hồi gửi tài khoản bệnh nhân.
+ */
+export function redactStaffRelations<T>(record: T): T {
+  if (!record || typeof record !== 'object') return record;
+  const copy: any = { ...(record as any) };
+  for (const key of STAFF_RELATION_KEYS) {
+    if (key in copy) copy[key] = toPublicStaffRef(copy[key]);
+  }
+  if (copy.appointment && typeof copy.appointment === 'object') {
+    copy.appointment = redactStaffRelations(copy.appointment);
+  }
+  return copy;
+}
+
 /**
  * Phạm vi dữ liệu của tài khoản bệnh nhân (role PATIENT).
  * Một tài khoản sở hữu các hồ sơ có: email trùng email tài khoản, hoặc SĐT trùng username,
@@ -114,6 +146,12 @@ export class PatientAccessService {
     const email = account.email?.trim().toLowerCase() || null;
     if (!email || email.endsWith(PATIENT_SYNTHETIC_EMAIL_DOMAIN)) return null;
     return email;
+  }
+
+  /** Bệnh nhân: ẩn thông tin cá nhân của nhân viên trong phản hồi. Nhân viên: giữ nguyên. */
+  redactForPatient<T>(user: RequestUser | undefined | null, data: T): T {
+    if (!this.isPatient(user)) return data;
+    return (Array.isArray(data) ? data.map((item) => redactStaffRelations(item)) : redactStaffRelations(data)) as T;
   }
 
   assertStaff(user: RequestUser | undefined): void {

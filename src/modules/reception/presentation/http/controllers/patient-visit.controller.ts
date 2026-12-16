@@ -78,7 +78,8 @@ export class PatientVisitController {
     const branchIds = this.patientAccess.isPatient(user)
       ? undefined
       : await resolveBranchFilter(this.dataSource, user as BranchScopedUser, branchId);
-    return await this.listPatientVisitsUseCase.execute({ branchId, branchIds, roomId, status, date, startDate, endDate, doctorId, serviceId, patientId });
+    const visits = await this.listPatientVisitsUseCase.execute({ branchId, branchIds, roomId, status, date, startDate, endDate, doctorId, serviceId, patientId });
+    return this.patientAccess.redactForPatient(user, visits);
   }
 
   @Get(':id')
@@ -88,7 +89,7 @@ export class PatientVisitController {
   async getById(@CurrentUser() user: RequestUser, @Param('id') id: string): Promise<PatientVisitResponseDto> {
     const visit = await this.getPatientVisitUseCase.execute(id);
     await this.patientAccess.assertCanAccessPatient(user, visit.patientId);
-    return visit;
+    return this.patientAccess.redactForPatient(user, visit);
   }
 
   @Get(':id/services')

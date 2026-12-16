@@ -16,7 +16,7 @@ import { AUDIT_LOG_ACTION, AUDIT_LOG_MODULE } from '../../../../auth/domain/cons
 import { OptionalJwtAuthGuard } from '../../../../auth/presentation/http/guards/optional-jwt-auth.guard';
 import { CurrentUser } from '../../../../auth/presentation/http/decorators/current-user.decorator';
 import { PERMISSIONS } from '../../../../../common/constants/permission.constants';
-import { PatientAccessService, type RequestUser } from '../../../infrastructure/services/patient-access.service';
+import { PatientAccessService, redactStaffRelations, type RequestUser } from '../../../infrastructure/services/patient-access.service';
 
 @ApiTags('Appointment Management (Lịch hẹn)')
 @Controller('appointments')
@@ -77,7 +77,8 @@ export class AppointmentController {
     const branchIds = this.patientAccess.isPatient(user)
       ? undefined
       : await resolveBranchFilter(this.dataSource, user as BranchScopedUser, branchId);
-    return await this.listAppointmentsUseCase.execute({ patientId, branchId, branchIds, doctorId, date, status, phone, startDate, endDate });
+    const appointments = await this.listAppointmentsUseCase.execute({ patientId, branchId, branchIds, doctorId, date, status, phone, startDate, endDate });
+    return this.patientAccess.redactForPatient(user, appointments);
   }
 
   @Get(':id')
@@ -89,7 +90,7 @@ export class AppointmentController {
   async getById(@CurrentUser() user: RequestUser, @Param('id') id: string): Promise<AppointmentResponseDto> {
     const appointment = await this.getAppointmentUseCase.execute(id);
     await this.patientAccess.assertCanAccessPatient(user, appointment.patientId);
-    return appointment;
+    return this.patientAccess.redactForPatient(user, appointment);
   }
 
   @Post()
@@ -114,7 +115,9 @@ export class AppointmentController {
     } else if (this.patientAccess.isPatient(user)) {
       await this.patientAccess.assertCanAccessPatient(user, undefined);
     }
-    return await this.createAppointmentUseCase.execute(dto);
+    const created = await this.createAppointmentUseCase.execute(dto);
+    // Khách vãng lai và bệnh nhân không được thấy thông tin cá nhân của bác sĩ
+    return user && !this.patientAccess.isPatient(user) ? created : redactStaffRelations(created);
   }
 
   @Put(':id')
@@ -135,7 +138,8 @@ export class AppointmentController {
       const appointment = await this.getAppointmentUseCase.execute(id);
       await this.patientAccess.assertCanAccessPatient(user, appointment.patientId);
     }
-    return await this.updateAppointmentUseCase.execute(id, dto, { isPatient });
+    const updated = await this.updateAppointmentUseCase.execute(id, dto, { isPatient });
+    return this.patientAccess.redactForPatient(user, updated);
   }
 
   @Post(':id/cancel')
@@ -175,6 +179,6 @@ export class AppointmentController {
         (result.cancelReason ? ` – lý do: ${result.cancelReason}` : ''),
       ipAddress: req.ip,
     });
-    return result;
+    return this.patientAccess.redactForPatient(user, result);
   }
 }
