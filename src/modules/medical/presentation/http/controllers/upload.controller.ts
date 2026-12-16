@@ -4,6 +4,10 @@ import { ApiTags, ApiOperation, ApiResponse, ApiConsumes, ApiBody, ApiBearerAuth
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
 import { StorageService } from '../../../infrastructure/storage/storage.service';
 
+/** Dung lượng tối đa một file tải lên (FE kiểm tra trước cùng giới hạn: HIS_FE/src/utils/fileUrl.js). */
+export const MAX_UPLOAD_MB = 5;
+export const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+
 @ApiTags('Medical - Upload')
 @Controller('upload')
 @UseGuards(JwtAuthGuard)
@@ -12,9 +16,10 @@ export class UploadController {
   constructor(private readonly storageService: StorageService) {}
 
   @Post()
-  @UseInterceptors(FileInterceptor('file'))
+  // Quá giới hạn: multer dừng nhận file, trả 413
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } }))
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Upload file lên MinIO storage' })
+  @ApiOperation({ summary: `Upload file lên MinIO storage (tối đa ${MAX_UPLOAD_MB}MB)` })
   @ApiBody({
     schema: {
       type: 'object',
@@ -27,6 +32,7 @@ export class UploadController {
     },
   })
   @ApiResponse({ status: 201, description: 'Upload file thành công' })
+  @ApiResponse({ status: 413, description: `File lớn hơn ${MAX_UPLOAD_MB}MB` })
   async upload(@UploadedFile() file: any) {
     if (!file) {
       throw new BadRequestException('Vui lòng chọn file để upload');
