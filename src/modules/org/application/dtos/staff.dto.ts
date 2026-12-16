@@ -391,6 +391,9 @@ export class PublicStaffResponseDto {
   @ApiProperty()
   fullName: string;
 
+  @ApiProperty({ description: 'Giới tính (để website chọn ảnh minh họa bác sĩ)' })
+  gender: string;
+
   @ApiProperty()
   title: string;
 
@@ -411,6 +414,7 @@ export function toPublicStaff(staff: StaffResponseDto): PublicStaffResponseDto {
   return {
     id: staff.id,
     fullName: staff.fullName,
+    gender: staff.gender,
     title: staff.title,
     academicTitle: staff.academicTitle,
     degree: staff.degree,
