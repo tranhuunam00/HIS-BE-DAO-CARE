@@ -139,7 +139,7 @@ describe('Scoped Permissions Use Cases (Branch-only Scope)', () => {
     expect(adminObj.permissions).toHaveLength(0);
   });
 
-  it('combines role permissions and user custom permissions using logical OR logic', async () => {
+  it('starts a user custom row from the role row so partial saves keep inherited flags', async () => {
     // 1. Save permission for ROLE: DOCTOR (canView=true, canRead=true)
     await saveRoleUseCase.execute('role-doctor', {
       branchId: 'branch-1',
@@ -170,6 +170,19 @@ describe('Scoped Permissions Use Cases (Branch-only Scope)', () => {
     expect(perm.canViewInherited).toBe(true);
     expect(perm.canReadInherited).toBe(true);
     expect(perm.canApproveInherited).toBe(false); // Not inherited, explicitly custom
+    expect(perm.isCustomized).toBe(true);
+  });
+
+  it('lets a user custom row revoke a flag granted by the role', async () => {
+    await saveRoleUseCase.execute('role-doctor', { branchId: 'branch-1', canView: true, canRead: true });
+    await saveUserUseCase.execute('user-1', { branchId: 'branch-1', canRead: false });
+
+    const list = await listUseCase.execute();
+    const perm = list.find((u) => u.userId === 'user-1').permissions[0];
+
+    expect(perm.canView).toBe(true);
+    expect(perm.canRead).toBe(false);
+    expect(perm.canReadInherited).toBe(true);
   });
 
   it('deletes scoped permissions', async () => {

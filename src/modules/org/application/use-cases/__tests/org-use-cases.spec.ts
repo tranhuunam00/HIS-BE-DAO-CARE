@@ -20,6 +20,7 @@ describe('Organization & Branch Use Cases', () => {
   let updateOrgUseCase: UpdateOrganizationUseCase;
   let createBranchUseCase: CreateBranchUseCase;
   let scopedDb: any[] = [];
+  let staffRoles: any[] = [];
   let adminRole: { id: string; name: string } | null = null;
   let mockDataSource: any;
   let updateBranchUseCase: UpdateBranchUseCase;
@@ -102,6 +103,7 @@ describe('Organization & Branch Use Cases', () => {
     branchesDb.set(mockBranch.id, mockBranch);
 
     scopedDb = [];
+    staffRoles = [];
     adminRole = { id: 'role-admin', name: 'ADMIN' };
     const scopedRepository = {
       metadata: { columns: ['id', 'roleId', 'branchId', 'canView', 'canCheckIn', 'canRefundPayment'].map((propertyName) => ({ propertyName })) },
@@ -118,7 +120,7 @@ describe('Organization & Branch Use Cases', () => {
     mockDataSource = {
       getRepository: jest.fn((entity: unknown) =>
         entity === RoleOrmEntity
-          ? { findOneBy: jest.fn(async () => adminRole) }
+          ? { findOneBy: jest.fn(async () => adminRole), find: jest.fn(async () => staffRoles) }
           : entity === ScopedPermissionOrmEntity
             ? scopedRepository
             : undefined,
@@ -230,6 +232,30 @@ describe('Organization & Branch Use Cases', () => {
 
       const granted = scopedDb.find((row) => row.branchId === res.id);
       expect(granted).toEqual(expect.objectContaining({ canView: true, canCheckIn: true, canRefundPayment: false }));
+    });
+
+    it('grants the default branch permissions of every staff role to the new branch', async () => {
+      staffRoles = [{ id: 'role-doctor', name: 'DOCTOR' }, { id: 'role-reception', name: 'RECEPTION' }];
+
+      const res = await createBranchUseCase.execute({ name: 'CN mới', code: 'CN_ROLES', type: 'CLINIC' } as any);
+
+      const doctorRow = scopedDb.find((row) => row.roleId === 'role-doctor' && row.branchId === res.id);
+      const receptionRow = scopedDb.find((row) => row.roleId === 'role-reception' && row.branchId === res.id);
+      expect(doctorRow).toEqual(expect.objectContaining({ userId: null, canPerformExam: true, canConcludeExam: true }));
+      expect(doctorRow.canCollectPayment).toBeUndefined();
+      expect(receptionRow).toEqual(expect.objectContaining({ canCheckIn: true, canManageAppointment: true }));
+    });
+
+    it('keeps an existing role configuration for the branch', async () => {
+      staffRoles = [{ id: 'role-doctor', name: 'DOCTOR' }];
+      const save = mockDataSource.getRepository(ScopedPermissionOrmEntity).save;
+      mockDataSource.getRepository(ScopedPermissionOrmEntity).findOneBy.mockImplementation(async (where: any) =>
+        where.roleId === 'role-doctor' ? { roleId: 'role-doctor', branchId: where.branchId } : null,
+      );
+
+      await createBranchUseCase.execute({ name: 'CN có sẵn', code: 'CN_KEEP', type: 'CLINIC' } as any);
+
+      expect(save.mock.calls.some(([row]: any[]) => row.roleId === 'role-doctor')).toBe(false);
     });
 
     it('skips scoped permissions when there is no ADMIN role', async () => {

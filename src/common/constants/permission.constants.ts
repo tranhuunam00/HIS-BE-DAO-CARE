@@ -130,3 +130,18 @@ export const ROLE_WORKFLOW_PERMISSIONS: Record<string, PermissionName[]> = {
 
 /** Quyền cũ bị thu hồi khỏi vai trò PATIENT. */
 export const PATIENT_REVOKED_PERMISSIONS = ['org:read', 'org:write'] as const;
+
+/**
+ * Bộ quyền theo chi nhánh (bảng quyền ma trận) mặc định của từng vai trò nhân viên,
+ * cấp tự động khi tạo chi nhánh mới. ADMIN được cấp toàn bộ ở CreateBranchUseCase.
+ */
+export const DEFAULT_ROLE_BRANCH_PERMISSIONS: Record<string, string[]> = {
+  DOCTOR: [
+    'canRegisterPatient', 'canUpdatePatient', 'canPerformExam', 'canOrderServices',
+    'canPrescribeMedicine', 'canConcludeExam', 'canApproveResult', 'canViewClinicalReports',
+  ],
+  NURSE: ['canCheckIn', 'canPerformExam', 'canExecuteLaboratory'],
+  TECHNICIAN: ['canPerformExam', 'canExecuteLaboratory', 'canApproveResult'],
+  RECEPTION: ['canRegisterPatient', 'canUpdatePatient', 'canManageAppointment', 'canCheckIn'],
+  ACCOUNTANT: ['canCollectPayment', 'canViewFinancialReports'],
+};

@@ -1,10 +1,11 @@
 ﻿import { AppDataSource } from '../data-source';
-import { PERMISSIONS, PERMISSION_DESCRIPTIONS, ROLE_WORKFLOW_PERMISSIONS } from '../../../common/constants/permission.constants';
+import { PERMISSIONS, PERMISSION_DESCRIPTIONS, ROLE_WORKFLOW_PERMISSIONS, DEFAULT_ROLE_BRANCH_PERMISSIONS } from '../../../common/constants/permission.constants';
 import { PermissionOrmEntity } from '../../../modules/auth/infrastructure/database/permission.entity';
 import { RoleOrmEntity } from '../../../modules/auth/infrastructure/database/role.entity';
 import { UserOrmEntity } from '../../../modules/auth/infrastructure/database/user.entity';
 import { LoginTimeWindowOrmEntity } from '../../../modules/auth/infrastructure/database/login-time-window.entity';
 import { UserBranchScopeOrmEntity } from '../../../modules/auth/infrastructure/database/user-branch-scope.entity';
+import { ScopedPermissionOrmEntity } from '../../../modules/auth/infrastructure/database/scoped-permission.entity';
 import { OrganizationOrmEntity } from '../../../modules/org/infrastructure/database/organization.entity';
 import { BranchOrmEntity } from '../../../modules/org/infrastructure/database/branch.entity';
 import { RoomOrmEntity } from '../../../modules/org/infrastructure/database/room.entity';
@@ -1583,6 +1584,26 @@ async function seed() {
         await visitRepository.save(visit);
         console.log(`+ Created Patient Visit: ${visit.visitCode} (STT ${visit.queueNumber})`);
       }
+    }
+  }
+
+  // Quyền theo chi nhánh mặc định cho từng vai trò nhân viên (bỏ qua vai trò đã có cấu hình tại chi nhánh)
+  const scopedPermissionRepository = AppDataSource.getRepository(ScopedPermissionOrmEntity);
+  for (const branch of await branchRepository.find()) {
+    for (const [roleName, flags] of Object.entries(DEFAULT_ROLE_BRANCH_PERMISSIONS)) {
+      const role = dbRoles[roleName];
+      if (!role) continue;
+      const existing = await scopedPermissionRepository.findOneBy({ roleId: role.id, branchId: branch.id });
+      if (existing) continue;
+      await scopedPermissionRepository.save(
+        scopedPermissionRepository.create({
+          ...Object.fromEntries(flags.map((flag) => [flag, true])),
+          roleId: role.id,
+          userId: null,
+          branchId: branch.id,
+        }),
+      );
+      console.log(`+ Granted default branch permissions: ${roleName} @ ${branch.code}`);
     }
   }
 

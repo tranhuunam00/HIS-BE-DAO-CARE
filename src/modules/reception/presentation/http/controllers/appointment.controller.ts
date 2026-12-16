@@ -8,6 +8,7 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@ne
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../../../auth/presentation/http/guards/permissions.guard';
 import { RequirePermissions } from '../../../../auth/presentation/http/decorators/require-permissions.decorator';
+import { RequireBranchPermission, BranchPermissionSource } from '../../../../auth/presentation/http/decorators/require-branch-permission.decorator';
 import { ListAppointmentsUseCase, GetAppointmentUseCase, CreateAppointmentUseCase, UpdateAppointmentUseCase, CancelAppointmentUseCase, GetDoctorBusySlotsUseCase } from '../../../application/use-cases/appointment.use-cases';
 import { CreateAppointmentDto, UpdateAppointmentDto, AppointmentResponseDto, CancelAppointmentDto, DoctorBusySlotsQueryDto, BusySlotDto } from '../../../application/dtos/appointment.dto';
 import { CreateAuditLogUseCase } from '../../../../auth/application/use-cases/create-audit-log.use-case';
@@ -93,7 +94,8 @@ export class AppointmentController {
 
   @Post()
   // Xác thực trước để biết là nhân sự (không giới hạn) hay khách/bệnh nhân (giới hạn chống spam)
-  @UseGuards(OptionalJwtAuthGuard, StaffAwareThrottlerGuard)
+  @UseGuards(OptionalJwtAuthGuard, StaffAwareThrottlerGuard, PermissionsGuard)
+  @RequireBranchPermission({ anyOf: ['canManageAppointment'], source: BranchPermissionSource.BODY_BRANCH })
   @ApiOperation({
     summary: 'Tạo lịch hẹn mới (Public - hỗ trợ đặt lịch không login)',
     description:
@@ -119,6 +121,7 @@ export class AppointmentController {
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   @ApiBearerAuth()
   @RequirePermissions(PERMISSIONS.APPOINTMENT_WRITE)
+  @RequireBranchPermission({ anyOf: ['canManageAppointment', 'canCheckIn'], source: BranchPermissionSource.APPOINTMENT_PARAM })
   @ApiOperation({ summary: 'Chỉnh sửa thông tin lịch hẹn (chỉ khi chưa check-in/hủy)' })
   @ApiResponse({ status: 200, type: AppointmentResponseDto })
   @ApiResponse({ status: 409, description: 'Lịch đã tiếp nhận/hủy hoặc trùng khung giờ bác sĩ' })
@@ -140,6 +143,7 @@ export class AppointmentController {
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   @ApiBearerAuth()
   @RequirePermissions(PERMISSIONS.APPOINTMENT_WRITE)
+  @RequireBranchPermission({ anyOf: ['canManageAppointment'], source: BranchPermissionSource.APPOINTMENT_PARAM })
   @ApiOperation({
     summary: 'Hủy lịch hẹn',
     description:

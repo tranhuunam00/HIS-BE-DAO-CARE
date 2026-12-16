@@ -3,6 +3,7 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@ne
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../../../auth/presentation/http/guards/permissions.guard';
 import { RequirePermissions } from '../../../../auth/presentation/http/decorators/require-permissions.decorator';
+import { RequireBranchPermission, BranchPermissionSource } from '../../../../auth/presentation/http/decorators/require-branch-permission.decorator';
 import { ListPatientsUseCase, GetPatientUseCase, CreatePatientUseCase, UpdatePatientUseCase } from '../../../application/use-cases/patient.use-cases';
 import { ResetPatientPasswordUseCase } from '../../../application/use-cases/reset-patient-password.use-case';
 import { CreatePatientDto, UpdatePatientDto, PatientResponseDto } from '../../../application/dtos/patient.dto';
@@ -58,6 +59,7 @@ export class PatientController {
 
   @Post()
   @RequirePermissions(PERMISSIONS.PATIENT_WRITE)
+  @RequireBranchPermission({ anyOf: ['canRegisterPatient'], source: BranchPermissionSource.ACTIVE_BRANCH })
   @ApiOperation({ summary: 'Tạo mới hồ sơ bệnh nhân' })
   @ApiResponse({ status: 201, type: PatientResponseDto })
   @ApiResponse({ status: 409, description: 'Trùng SĐT hoặc CCCD' })
@@ -77,6 +79,7 @@ export class PatientController {
 
   @Put(':id')
   @RequirePermissions(PERMISSIONS.PATIENT_WRITE)
+  @RequireBranchPermission({ anyOf: ['canUpdatePatient'], source: BranchPermissionSource.ACTIVE_BRANCH })
   @ApiOperation({ summary: 'Cập nhật hồ sơ bệnh nhân' })
   @ApiResponse({ status: 200, type: PatientResponseDto })
   @ApiResponse({ status: 409, description: 'Trùng SĐT hoặc CCCD' })
@@ -101,6 +104,7 @@ export class PatientController {
 
   @Post(':id/reset-password')
   @RequirePermissions(PERMISSIONS.PATIENT_WRITE)
+  @RequireBranchPermission({ anyOf: ['canUpdatePatient'], source: BranchPermissionSource.ACTIVE_BRANCH })
   @ApiOperation({ summary: 'Reset mật khẩu hoặc cấp tài khoản mới cho bệnh nhân (chỉ nhân viên)' })
   @ApiResponse({ status: 200, description: 'Reset mật khẩu thành công' })
   async resetPassword(

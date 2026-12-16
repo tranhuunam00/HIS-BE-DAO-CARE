@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../../../auth/presentation/http/guards/permissions.guard';
 import { RequirePermissions } from '../../../../auth/presentation/http/decorators/require-permissions.decorator';
+import { RequireBranchPermission, BranchPermissionSource } from '../../../../auth/presentation/http/decorators/require-branch-permission.decorator';
 import { CurrentUser } from '../../../../auth/presentation/http/decorators/current-user.decorator';
 import { CreateAuditLogUseCase } from '../../../../auth/application/use-cases/create-audit-log.use-case';
 import { AUDIT_LOG_ACTION } from '../../../../auth/domain/constants/auth.constants';
@@ -59,6 +60,7 @@ export class ClinicalProfileController {
 
   @Put('clinical-profile')
   @RequirePermissions(PERMISSIONS.ALLERGY_WRITE)
+  @RequireBranchPermission({ anyOf: ['canPerformExam', 'canConcludeExam'], source: BranchPermissionSource.ACTIVE_BRANCH })
   @ApiOperation({ summary: 'Cập nhật tiền sử bản thân / gia đình' })
   @ApiResponse({ status: 200, type: ClinicalProfileResponseDto })
   @ApiResponse({ status: 400, description: 'Dữ liệu không hợp lệ' })
@@ -75,6 +77,7 @@ export class ClinicalProfileController {
 
   @Post('allergies')
   @RequirePermissions(PERMISSIONS.ALLERGY_WRITE)
+  @RequireBranchPermission({ anyOf: ['canPerformExam', 'canConcludeExam'], source: BranchPermissionSource.ACTIVE_BRANCH })
   @ApiOperation({ summary: 'Thêm dị ứng' })
   @ApiResponse({ status: 201, type: AllergyResponseDto })
   @ApiResponse({ status: 400, description: 'Dữ liệu không hợp lệ' })
@@ -91,6 +94,7 @@ export class ClinicalProfileController {
 
   @Put('allergies/:allergyId')
   @RequirePermissions(PERMISSIONS.ALLERGY_WRITE)
+  @RequireBranchPermission({ anyOf: ['canPerformExam', 'canConcludeExam'], source: BranchPermissionSource.ACTIVE_BRANCH })
   @ApiOperation({ summary: 'Sửa dị ứng' })
   @ApiResponse({ status: 200, type: AllergyResponseDto })
   @ApiResponse({ status: 404, description: 'Không tìm thấy dị ứng' })
@@ -107,6 +111,7 @@ export class ClinicalProfileController {
 
   @Delete('allergies/:allergyId')
   @RequirePermissions(PERMISSIONS.ALLERGY_WRITE)
+  @RequireBranchPermission({ anyOf: ['canPerformExam', 'canConcludeExam'], source: BranchPermissionSource.ACTIVE_BRANCH })
   @ApiOperation({ summary: 'Xóa dị ứng' })
   @ApiResponse({ status: 200, type: AllergyResponseDto, description: 'Dị ứng vừa xóa' })
   @ApiResponse({ status: 404, description: 'Không tìm thấy dị ứng' })

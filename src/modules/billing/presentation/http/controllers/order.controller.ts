@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../../../auth/presentation/http/guards/permissions.guard';
 import { RequirePermissions } from '../../../../auth/presentation/http/decorators/require-permissions.decorator';
+import { RequireBranchPermission, BranchPermissionSource } from '../../../../auth/presentation/http/decorators/require-branch-permission.decorator';
 import { PERMISSIONS } from '../../../../../common/constants/permission.constants';
 import { FEATURE_FLAGS, FEATURE_DISABLED_MESSAGES } from '../../../../../common/constants/feature-flags.constants';
 import { ListOrdersUseCase } from '../../../application/use-cases/list-orders.use-case';
@@ -69,6 +70,7 @@ export class OrderController {
 
   @Post('by-visit/:visitId')
   @RequirePermissions(PERMISSIONS.ORDER_WRITE)
+  @RequireBranchPermission({ anyOf: ['canCheckIn', 'canOrderServices', 'canPerformExam', 'canCollectPayment'], source: BranchPermissionSource.VISIT_PARAM, param: 'visitId' })
   @ApiOperation({ summary: 'Đảm bảo lượt khám có đơn dịch vụ (idempotent, dùng cho lượt khám cũ)' })
   @ApiResponse({ status: 201, type: OrderResponseDto })
   @ApiResponse({ status: 404, description: 'Không tìm thấy lượt khám' })
@@ -79,6 +81,7 @@ export class OrderController {
 
   @Post(':id/items')
   @RequirePermissions(PERMISSIONS.ORDER_WRITE)
+  @RequireBranchPermission({ anyOf: ['canOrderServices', 'canCheckIn'], source: BranchPermissionSource.ORDER_PARAM })
   @ApiOperation({ summary: 'Thêm dịch vụ vào đơn' })
   @ApiResponse({ status: 201, type: OrderResponseDto })
   async addItem(
@@ -107,6 +110,7 @@ export class OrderController {
 
   @Patch(':id/items/:itemId')
   @RequirePermissions(PERMISSIONS.ORDER_WRITE)
+  @RequireBranchPermission({ anyOf: ['canOrderServices', 'canExecuteLaboratory', 'canPerformExam', 'canConcludeExam'], source: BranchPermissionSource.ORDER_PARAM })
   @ApiOperation({ summary: 'Cập nhật trạng thái item dịch vụ' })
   @ApiResponse({ status: 200, type: OrderResponseDto })
   async updateItem(
@@ -145,6 +149,7 @@ export class OrderController {
 
   @Delete(':id/items/:itemId')
   @RequirePermissions(PERMISSIONS.ORDER_WRITE)
+  @RequireBranchPermission({ anyOf: ['canOrderServices'], source: BranchPermissionSource.ORDER_PARAM })
   @ApiOperation({ summary: 'Xóa item dịch vụ chưa thực hiện' })
   @ApiResponse({ status: 200, type: OrderResponseDto })
   async deleteItem(
@@ -182,6 +187,7 @@ export class OrderController {
 
   @Post(':id/refund')
   @RequirePermissions(PERMISSIONS.ORDER_REFUND)
+  @RequireBranchPermission({ anyOf: ['canRefundPayment'], source: BranchPermissionSource.ORDER_PARAM })
   @ApiOperation({
     summary: '[TẠM TẮT] Hoàn trả & Hủy dịch vụ trong hóa đơn đã thanh toán',
     description: 'Chức năng đang tắt qua FEATURE_FLAGS.REFUND_ENABLED, luôn trả 403.',

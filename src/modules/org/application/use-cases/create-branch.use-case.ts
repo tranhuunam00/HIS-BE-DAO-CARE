@@ -6,11 +6,12 @@ import type { IOrganizationRepository } from '../../domain/repositories/organiza
 import { CreateBranchDto, BranchResponseDto } from '../dtos/branch.dto';
 import { Branch } from '../../domain/entities/branch.model';
 import * as crypto from 'crypto';
-import { DataSource } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import { ScopedPermissionOrmEntity } from '../../../auth/infrastructure/database/scoped-permission.entity';
 import { RoleOrmEntity } from '../../../auth/infrastructure/database/role.entity';
 import { AUTH_ROLE_NAME } from '../../../auth/domain/constants/auth.constants';
 import { FEATURE_FLAGS } from '../../../../common/constants/feature-flags.constants';
+import { DEFAULT_ROLE_BRANCH_PERMISSIONS } from '../../../../common/constants/permission.constants';
 
 /** Tiền tố tên cột quyền chi tiết theo chi nhánh (canView, canCheckIn, ...). */
 const SCOPED_FLAG_PREFIX = 'can';
@@ -59,6 +60,22 @@ export class CreateBranchUseCase {
     );
   }
 
+  /**
+   * Chi nhánh mới chưa có dòng quyền cho các vai trò nhân viên => nhân viên chỉ thấy màn điểm danh.
+   * Cấp bộ quyền mặc định của từng vai trò (DEFAULT_ROLE_BRANCH_PERMISSIONS), bỏ qua vai trò đã có cấu hình.
+   */
+  private async grantDefaultRoleScopedPermissions(branchId: string): Promise<void> {
+    const roleNames = Object.keys(DEFAULT_ROLE_BRANCH_PERMISSIONS);
+    const roles = await this.dataSource.getRepository(RoleOrmEntity).find({ where: { name: In(roleNames) } });
+    const scopedRepository = this.dataSource.getRepository(ScopedPermissionOrmEntity);
+    for (const role of roles) {
+      const existing = await scopedRepository.findOneBy({ roleId: role.id, branchId });
+      if (existing) continue;
+      const flags = Object.fromEntries(DEFAULT_ROLE_BRANCH_PERMISSIONS[role.name].map((flag) => [flag, true]));
+      await scopedRepository.save(scopedRepository.create({ ...flags, roleId: role.id, userId: null, branchId }));
+    }
+  }
+
   async execute(dto: CreateBranchDto): Promise<BranchResponseDto> {
     const org = await this.orgRepository.findDefault();
     if (!org) {
@@ -94,6 +111,7 @@ export class CreateBranchUseCase {
 
     const saved = await this.branchRepository.save(branch);
     await this.grantAdminScopedPermissions(saved.id);
+    await this.grantDefaultRoleScopedPermissions(saved.id);
     return {
       id: saved.id,
       organizationId: saved.organizationId,

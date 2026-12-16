@@ -3,6 +3,7 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../../../auth/presentation/http/guards/permissions.guard';
 import { RequirePermissions } from '../../../../auth/presentation/http/decorators/require-permissions.decorator';
+import { RequireBranchPermission, BranchPermissionSource } from '../../../../auth/presentation/http/decorators/require-branch-permission.decorator';
 import { PERMISSIONS } from '../../../../../common/constants/permission.constants';
 import { CreatePaymentUseCase } from '../../../application/use-cases/create-payment.use-case';
 import { GetPaymentsByOrderUseCase } from '../../../application/use-cases/get-payments-by-order.use-case';
@@ -23,6 +24,7 @@ export class PaymentController {
 
   @Post()
   @RequirePermissions(PERMISSIONS.PAYMENT_WRITE)
+  @RequireBranchPermission({ anyOf: ['canCollectPayment'], source: BranchPermissionSource.ORDER_BODY })
   @ApiOperation({ summary: 'Tạo thanh toán' })
   @ApiResponse({ status: 201, type: PaymentResponseDto })
   async create(@Body() dto: CreatePaymentDto, @Req() req: any): Promise<PaymentResponseDto> {

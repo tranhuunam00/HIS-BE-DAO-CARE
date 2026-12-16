@@ -7,6 +7,7 @@ import { RoleOrmEntity } from '../../infrastructure/database/role.entity';
 import { BranchOrmEntity } from '../../../../modules/org/infrastructure/database/branch.entity';
 import { SaveRoleScopedPermissionDto, SaveUserCustomPermissionDto } from '../dtos/scoped-permission.dto';
 import * as crypto from 'crypto';
+import { SCOPED_PERMISSION_FLAGS, resolveEffectiveFlags } from '../services/scoped-permission-policy';
 
 @Injectable()
 export class ListUserScopedPermissionsUseCase {
@@ -37,17 +38,7 @@ export class ListUserScopedPermissionsUseCase {
 
     const result = [];
 
-    const permissionKeys = [
-      'canView', 'canRead', 'canApprove', 'canConsult', 'canCancelConsult',
-      'canEdit', 'canDelete', 'canUpdateHis', 'canShare', 'canStats',
-      'canCancelApprove', 'canDeleteSeries', 'canViewHistory',
-      'canRegisterPatient', 'canUpdatePatient', 'canDeletePatient', 'canManageAppointment',
-      'canCheckIn', 'canPerformExam', 'canOrderServices', 'canPrescribeMedicine',
-      'canConcludeExam', 'canExecuteLaboratory', 'canApproveResult', 'canCollectPayment',
-      'canRefundPayment', 'canViewFinancialReports', 'canViewClinicalReports', 'canManagePharmacyStock',
-      'canDispenseMedicine', 'canManageSchedules', 'canManageHR', 'canConfigureCatalog',
-      'canConfigureSystem'
-    ];
+    const permissionKeys = SCOPED_PERMISSION_FLAGS;
 
     for (const user of staffUsers) {
       const userRoleId = user.roleId;
@@ -82,12 +73,12 @@ export class ListUserScopedPermissionsUseCase {
           isCustomOnly: !matchingRolePerm && !!matchingUserPerm,
         };
 
+        // Dòng riêng của user thay thế dòng của nhóm (thu bớt được quyền nhóm)
+        const effective = resolveEffectiveFlags(matchingRolePerm, matchingUserPerm);
+        permObj.isCustomized = !!matchingUserPerm;
         for (const k of permissionKeys) {
-          const roleVal = matchingRolePerm ? !!(matchingRolePerm as any)[k] : false;
-          const userVal = matchingUserPerm ? !!(matchingUserPerm as any)[k] : false;
-
-          permObj[k] = roleVal || userVal;
-          permObj[`${k}Inherited`] = roleVal;
+          permObj[k] = effective[k];
+          permObj[`${k}Inherited`] = matchingRolePerm ? !!(matchingRolePerm as any)[k] : false;
         }
 
         mergedPermissions.push(permObj);
@@ -198,17 +189,7 @@ export class SaveRoleScopedPermissionsUseCase {
     }
 
     // Update permission checkbox values
-    const permissionKeys = [
-      'canView', 'canRead', 'canApprove', 'canConsult', 'canCancelConsult',
-      'canEdit', 'canDelete', 'canUpdateHis', 'canShare', 'canStats',
-      'canCancelApprove', 'canDeleteSeries', 'canViewHistory',
-      'canRegisterPatient', 'canUpdatePatient', 'canDeletePatient', 'canManageAppointment',
-      'canCheckIn', 'canPerformExam', 'canOrderServices', 'canPrescribeMedicine',
-      'canConcludeExam', 'canExecuteLaboratory', 'canApproveResult', 'canCollectPayment',
-      'canRefundPayment', 'canViewFinancialReports', 'canViewClinicalReports', 'canManagePharmacyStock',
-      'canDispenseMedicine', 'canManageSchedules', 'canManageHR', 'canConfigureCatalog',
-      'canConfigureSystem'
-    ];
+    const permissionKeys = SCOPED_PERMISSION_FLAGS;
 
     for (const k of permissionKeys) {
       if ((dto as any)[k] !== undefined) {
@@ -244,24 +225,19 @@ export class SaveUserCustomPermissionsUseCase {
     });
 
     if (!permission) {
+      // Dòng riêng thay thế dòng của nhóm → khởi tạo từ quyền nhóm hiện có để không mất quyền ngoài ý muốn
+      const roleRow = user.roleId
+        ? await this.scopedPermissionRepository.findOne({ where: { roleId: user.roleId, branchId: dto.branchId } })
+        : null;
       permission = this.scopedPermissionRepository.create({
+        ...resolveEffectiveFlags(roleRow, null),
         userId,
         branchId: dto.branchId,
       });
     }
 
     // Update permission checkbox values
-    const permissionKeys = [
-      'canView', 'canRead', 'canApprove', 'canConsult', 'canCancelConsult',
-      'canEdit', 'canDelete', 'canUpdateHis', 'canShare', 'canStats',
-      'canCancelApprove', 'canDeleteSeries', 'canViewHistory',
-      'canRegisterPatient', 'canUpdatePatient', 'canDeletePatient', 'canManageAppointment',
-      'canCheckIn', 'canPerformExam', 'canOrderServices', 'canPrescribeMedicine',
-      'canConcludeExam', 'canExecuteLaboratory', 'canApproveResult', 'canCollectPayment',
-      'canRefundPayment', 'canViewFinancialReports', 'canViewClinicalReports', 'canManagePharmacyStock',
-      'canDispenseMedicine', 'canManageSchedules', 'canManageHR', 'canConfigureCatalog',
-      'canConfigureSystem'
-    ];
+    const permissionKeys = SCOPED_PERMISSION_FLAGS;
 
     for (const k of permissionKeys) {
       if ((dto as any)[k] !== undefined) {

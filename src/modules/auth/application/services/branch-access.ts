@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, HttpStatus } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { AUTH_ROLE_NAME, BranchScopeMode } from '../../domain/constants/auth.constants';
 import { UserBranchScopeOrmEntity } from '../../infrastructure/database/user-branch-scope.entity';
@@ -6,6 +6,9 @@ import { UserBranchScopeOrmEntity } from '../../infrastructure/database/user-bra
 export const BRANCH_ACCESS_MESSAGES = {
   FORBIDDEN_BRANCH: 'Bạn không có quyền xem dữ liệu của chi nhánh này',
 } as const;
+
+/** Mã lỗi để giao diện nhận diện chính xác (không dò theo câu chữ). */
+export const BRANCH_ACCESS_ERROR_CODE = 'BRANCH_OUT_OF_SCOPE';
 
 export interface BranchScopedUser {
   sub?: string;
@@ -33,7 +36,12 @@ export async function resolveBranchFilter(
   const allowed = scopes.map((scope) => scope.branchId);
   if (requestedBranchId) {
     if (!allowed.includes(requestedBranchId)) {
-      throw new ForbiddenException(BRANCH_ACCESS_MESSAGES.FORBIDDEN_BRANCH);
+      throw new ForbiddenException({
+        statusCode: HttpStatus.FORBIDDEN,
+        error: 'Forbidden',
+        code: BRANCH_ACCESS_ERROR_CODE,
+        message: BRANCH_ACCESS_MESSAGES.FORBIDDEN_BRANCH,
+      });
     }
     return [requestedBranchId];
   }

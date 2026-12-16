@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../../../auth/presentation/http/guards/permissions.guard';
 import { RequirePermissions } from '../../../../auth/presentation/http/decorators/require-permissions.decorator';
+import { RequireBranchPermission, BranchPermissionSource } from '../../../../auth/presentation/http/decorators/require-branch-permission.decorator';
 import { CurrentUser } from '../../../../auth/presentation/http/decorators/current-user.decorator';
 import { CreateAuditLogUseCase } from '../../../../auth/application/use-cases/create-audit-log.use-case';
 import { AUDIT_LOG_ACTION } from '../../../../auth/domain/constants/auth.constants';
@@ -59,6 +60,7 @@ export class MedicalRecordController {
 
   @Put('medical-record')
   @RequirePermissions(PERMISSIONS.EMR_WRITE)
+  @RequireBranchPermission({ anyOf: ['canPerformExam', 'canConcludeExam'], source: BranchPermissionSource.VISIT_PARAM, param: 'visitId' })
   @ApiOperation({
     summary: 'Lưu nháp bệnh án SOAP, chẩn đoán, lời dặn, hẹn tái khám',
     description: 'Trường không gửi thì giữ nguyên. Gửi `diagnoses` thì thay toàn bộ danh sách chẩn đoán.',
@@ -77,6 +79,7 @@ export class MedicalRecordController {
 
   @Post('medical-record/finalize')
   @RequirePermissions(PERMISSIONS.EMR_WRITE)
+  @RequireBranchPermission({ anyOf: ['canPerformExam', 'canConcludeExam'], source: BranchPermissionSource.VISIT_PARAM, param: 'visitId' })
   @ApiOperation({
     summary: 'Hoàn tất & khóa bệnh án',
     description: 'Bắt buộc có đúng 1 chẩn đoán chính. Sau khi hoàn tất, bệnh án và đơn thuốc chỉ đọc; bệnh nhân xem được trên app.',
@@ -94,6 +97,7 @@ export class MedicalRecordController {
 
   @Put('prescription')
   @RequirePermissions(PERMISSIONS.EMR_WRITE)
+  @RequireBranchPermission({ anyOf: ['canPerformExam', 'canConcludeExam'], source: BranchPermissionSource.VISIT_PARAM, param: 'visitId' })
   @ApiOperation({
     summary: 'Lưu đơn thuốc (thay toàn bộ dòng thuốc)',
     description: 'Thuốc trùng dị ứng loại DRUG của bệnh nhân bị từ chối (409) trừ khi dòng thuốc có allergyOverrideReason.',

@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 import { JwtAuthGuard } from '../../../../auth/presentation/http/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../../../auth/presentation/http/guards/permissions.guard';
 import { RequirePermissions } from '../../../../auth/presentation/http/decorators/require-permissions.decorator';
+import { RequireBranchPermission, BranchPermissionSource } from '../../../../auth/presentation/http/decorators/require-branch-permission.decorator';
 import { resolveBranchFilter, type BranchScopedUser } from '../../../../auth/application/services/branch-access';
 import { CurrentUser } from '../../../../auth/presentation/http/decorators/current-user.decorator';
 import { PERMISSIONS } from '../../../../../common/constants/permission.constants';
@@ -107,6 +108,7 @@ export class PatientVisitController {
 
   @Post('check-in')
   @RequirePermissions(PERMISSIONS.VISIT_WRITE)
+  @RequireBranchPermission({ anyOf: ['canCheckIn'], source: BranchPermissionSource.BODY_BRANCH })
   @ApiOperation({ summary: 'Tiếp nhận bệnh nhân khám (Check-in), sinh số thứ tự (STT)' })
   @ApiResponse({ status: 201, type: PatientVisitResponseDto })
   async checkIn(@Body() dto: CheckInDto, @Req() req: any): Promise<PatientVisitResponseDto> {
@@ -126,6 +128,7 @@ export class PatientVisitController {
 
   @Put(':id/vitals')
   @RequirePermissions(PERMISSIONS.VISIT_WRITE)
+  @RequireBranchPermission({ anyOf: ['canCheckIn', 'canPerformExam'], source: BranchPermissionSource.VISIT_PARAM })
   @ApiOperation({ summary: 'Cập nhật chỉ số sinh hiệu bệnh nhân' })
   @ApiResponse({ status: 200, type: PatientVisitResponseDto })
   async updateVitals(@Param('id') id: string, @Body() dto: UpdateVitalSignsDto, @Req() req: any): Promise<PatientVisitResponseDto> {
@@ -145,6 +148,7 @@ export class PatientVisitController {
 
   @Patch(':id/transfer')
   @RequirePermissions(PERMISSIONS.VISIT_WRITE)
+  @RequireBranchPermission({ anyOf: ['canCheckIn', 'canPerformExam', 'canConcludeExam', 'canExecuteLaboratory', 'canCollectPayment'], source: BranchPermissionSource.VISIT_PARAM })
   @ApiOperation({ summary: 'Điều phối chuyển phòng khám / gán bác sĩ' })
   @ApiResponse({ status: 200, type: PatientVisitResponseDto })
   async transferRoom(@Param('id') id: string, @Body() dto: TransferRoomDto, @Req() req: any): Promise<PatientVisitResponseDto> {
@@ -177,6 +181,7 @@ export class PatientVisitController {
 
   @Patch(':id/confirm-results-wait')
   @RequirePermissions(PERMISSIONS.VISIT_WRITE)
+  @RequireBranchPermission({ anyOf: ['canCheckIn', 'canPerformExam', 'canConcludeExam'], source: BranchPermissionSource.VISIT_PARAM })
   @ApiOperation({ summary: 'Xác nhận chờ kết quả khi đã xong hết dịch vụ' })
   @ApiResponse({ status: 200, type: PatientVisitResponseDto })
   async confirmResultsWait(@Param('id') id: string, @Req() req: any): Promise<PatientVisitResponseDto> {
@@ -196,6 +201,7 @@ export class PatientVisitController {
 
   @Patch(':id/accept')
   @RequirePermissions(PERMISSIONS.VISIT_EXAM)
+  @RequireBranchPermission({ anyOf: ['canPerformExam'], source: BranchPermissionSource.VISIT_PARAM })
   @ApiOperation({ summary: 'Bác sĩ tiếp nhận bệnh nhân vào phòng khám/CLS' })
   @ApiResponse({ status: 200, type: PatientVisitResponseDto })
   async acceptPatient(
@@ -219,6 +225,7 @@ export class PatientVisitController {
 
   @Patch(':id/complete')
   @RequirePermissions(PERMISSIONS.VISIT_EXAM)
+  @RequireBranchPermission({ anyOf: ['canConcludeExam'], source: BranchPermissionSource.VISIT_PARAM })
   @ApiOperation({ summary: 'Bác sĩ kết thúc khám / kết luận lượt khám' })
   @ApiResponse({ status: 200, type: PatientVisitResponseDto })
   async completePatient(@Param('id') id: string, @Req() req: any): Promise<PatientVisitResponseDto> {
