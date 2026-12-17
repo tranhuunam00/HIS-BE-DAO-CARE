@@ -297,4 +297,33 @@ describe('GoogleLoginUseCase', () => {
       expect(result.patients[0].email).toBe('patient@example.com');
     });
   });
+
+  describe('vai trò PATIENT khi đăng nhập Google', () => {
+    const perm = (name: string) => ({ id: `perm-${name}`, name });
+    const STANDARD = [
+      'branch:read', 'specialty:read', 'service:read', 'staff:read',
+      'patient:read', 'patient:write', 'appointment:read', 'appointment:write', 'visit:read', 'emr:read',
+    ];
+
+    it('không ghi đè vai trò PATIENT đã đủ quyền chuẩn (không cần org:read/org:write)', async () => {
+      roleRepository.findOne.mockResolvedValue({ id: 'patient-role-id', name: 'PATIENT', permissions: STANDARD.map(perm) });
+      await (createUseCase() as any).ensurePatientRole();
+      expect(roleRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('bổ sung quyền thiếu, gỡ org:read/org:write và giữ các quyền khác (sửa lỗi bệnh nhân mất quyền 403)', async () => {
+      // trạng thái lỗi trên DB: bị ghi đè bằng danh sách cũ
+      roleRepository.findOne.mockResolvedValue({
+        id: 'patient-role-id',
+        name: 'PATIENT',
+        permissions: ['branch:read', 'specialty:read', 'service:read', 'staff:read', 'org:read', 'org:write'].map(perm),
+      });
+      permissionRepository.find.mockImplementation(async ({ where }: { where: Array<{ name: string }> }) => where.map((w) => perm(w.name)));
+      roleRepository.save.mockImplementation(async (role: any) => role);
+
+      const role = await (createUseCase() as any).ensurePatientRole();
+      const names = role.permissions.map((p: { name: string }) => p.name).sort();
+      expect(names).toEqual([...STANDARD].sort());
+    });
+  });
 });

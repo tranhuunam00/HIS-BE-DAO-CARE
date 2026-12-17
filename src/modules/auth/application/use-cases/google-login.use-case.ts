@@ -33,6 +33,10 @@ import { PatientOrmEntity } from '../../../reception/infrastructure/database/pat
 import { PatientResponseDto } from '../../../reception/application/dtos/patient.dto';
 import { GoogleLoginDto, GoogleLoginResponseDto } from '../dtos/google-login.dto';
 import { checkPhoneClaim } from '../services/patient-phone-claim.policy';
+import {
+  PATIENT_REVOKED_PERMISSIONS,
+  ROLE_WORKFLOW_PERMISSIONS,
+} from '../../../../common/constants/permission.constants';
 
 interface GoogleTokenInfoResponse {
   aud?: string;
@@ -50,6 +54,9 @@ interface PatientProfileResult {
   isNewPatientProfile: boolean;
   profileRequiresCompletion: boolean;
 }
+
+/** Quyền đọc danh mục cơ bản của bệnh nhân (đặt lịch: chi nhánh, chuyên khoa, dịch vụ, bác sĩ). */
+const PATIENT_BASE_PERMISSIONS = ['branch:read', 'specialty:read', 'service:read', 'staff:read'] as const;
 
 @Injectable()
 export class GoogleLoginUseCase {
@@ -197,43 +204,41 @@ export class GoogleLoginUseCase {
     return !!staff;
   }
 
+  /**
+   * Đảm bảo vai trò PATIENT có đủ quyền chuẩn (xem ROLE_WORKFLOW_PERMISSIONS.PATIENT).
+   * Chỉ BỔ SUNG quyền còn thiếu và gỡ quyền đã thu hồi (org:read/org:write), không thay cả bộ quyền:
+   * trước đây hàm này ghi đè PATIENT bằng danh sách cũ sau mỗi lần đăng nhập Google,
+   * làm mọi bệnh nhân mất quyền xem/tạo hồ sơ gia đình (403).
+   */
   private async ensurePatientRole(): Promise<RoleOrmEntity> {
     const roleRepository = this.dataSource.getRepository(RoleOrmEntity);
     const permissionRepository = this.dataSource.getRepository(PermissionOrmEntity);
 
-    const requiredPermNames = [
-      'branch:read',
-      'specialty:read',
-      'service:read',
-      'staff:read',
-      'org:read',
-      'org:write',
-    ];
-    const permissions = await permissionRepository.find({
-      where: requiredPermNames.map((name) => ({ name })),
-    });
+    const requiredPermNames: string[] = [...PATIENT_BASE_PERMISSIONS, ...(ROLE_WORKFLOW_PERMISSIONS[PATIENT_ROLE_NAME] ?? [])];
+    const revoked = new Set<string>(PATIENT_REVOKED_PERMISSIONS);
 
     let role = await roleRepository.findOne({
       where: { name: PATIENT_ROLE_NAME },
       relations: { permissions: true },
     });
 
-    if (role) {
-      const rolePermNames = new Set(role.permissions.map((p) => p.name));
-      const hasAll = requiredPermNames.every((name) => rolePermNames.has(name));
-      if (!hasAll) {
-        role.permissions = permissions;
-        role = await roleRepository.save(role);
-      }
-      return role;
-    }
+    const current = role?.permissions ?? [];
+    const currentNames = new Set(current.map((p) => p.name));
+    const missing = requiredPermNames.filter((name) => !currentNames.has(name));
+    const hasRevoked = current.some((p) => revoked.has(p.name));
+    if (role && missing.length === 0 && !hasRevoked) return role;
 
+    const added = missing.length
+      ? await permissionRepository.find({ where: missing.map((name) => ({ name })) })
+      : [];
+    const permissions = [...current.filter((p) => !revoked.has(p.name)), ...added];
+
+    if (role) {
+      role.permissions = permissions;
+      return await roleRepository.save(role);
+    }
     return await roleRepository.save(
-      roleRepository.create({
-        name: PATIENT_ROLE_NAME,
-        description: PATIENT_ROLE_DESCRIPTION,
-        permissions,
-      })
+      roleRepository.create({ name: PATIENT_ROLE_NAME, description: PATIENT_ROLE_DESCRIPTION, permissions })
     );
   }
 
