@@ -11,6 +11,7 @@ import {
 import { EMAIL_CODE_MAX_ATTEMPTS, EMAIL_CODE_MESSAGES } from '../../../domain/constants/auth.constants';
 import { EmailVerificationCodeOrmEntity } from '../../../infrastructure/database/email-verification-code.entity';
 import { MailService } from '../../../infrastructure/services/mail.service';
+import { RoleOrmEntity } from '../../../infrastructure/database/role.entity';
 
 /** Bộ giả lập EntityManager đủ cho các truy vấn của email-code.use-cases. */
 function buildManager(opts: { user?: any; codes?: any[] }) {
@@ -44,8 +45,11 @@ function buildManager(opts: { user?: any; codes?: any[] }) {
   };
   const manager: any = {
     save: jest.fn(async (row: any) => row),
-    getRepository: (entity: unknown) =>
-      entity === EmailVerificationCodeOrmEntity ? codeRepo : { createQueryBuilder: () => qb(opts.user ?? null) },
+    getRepository: (entity: unknown) => {
+      if (entity === EmailVerificationCodeOrmEntity) return codeRepo;
+      if (entity === RoleOrmEntity) return { findOneBy: async ({ id }: any) => ({ id, name: id === 'staff-role' ? 'DOCTOR' : 'PATIENT' }) };
+      return { createQueryBuilder: () => qb(opts.user ?? null) };
+    },
   };
   return { manager, codes, codeRepo };
 }
@@ -120,6 +124,15 @@ describe('RequestEmailCodeUseCase', () => {
     expect(codes).toHaveLength(0);
   });
 
+  it('never sends a reset code to a staff account (staff use username only)', async () => {
+    const { manager, codes } = buildManager({ user: { id: 'u1', isActive: true, roleId: 'staff-role' } });
+    const mailer = mail();
+    const res = await new RequestEmailCodeUseCase({ manager } as unknown as DataSource, mailer).execute('bs@x.com', 'RESET_PASSWORD');
+    expect(res.message).toBe(EMAIL_CODE_MESSAGES.SENT);
+    expect(codes).toHaveLength(0);
+    expect(mailer.send).not.toHaveBeenCalled();
+  });
+
   it('enforces the resend cooldown', async () => {
     const { manager } = buildManager({ codes: [{ email: 'n@x.com', purpose: 'REGISTER', createdAt: new Date(), expiresAt: new Date(Date.now() + 1e5) }] });
     await expect(
@@ -138,6 +151,18 @@ describe('ResetPasswordWithEmailCodeUseCase', () => {
     await new ResetPasswordWithEmailCodeUseCase({ manager } as unknown as DataSource).execute('a@x.com', '222222', 'newpass1');
     expect(await bcrypt.compare('newpass1', user.passwordHash)).toBe(true);
     expect(user).toMatchObject({ refreshTokenHash: null, failedLoginCount: 0, lockedAt: null });
+  });
+
+  it('refuses to reset a staff password by email', async () => {
+    const user = { id: 'u1', isActive: true, roleId: 'staff-role', passwordHash: 'old' };
+    const { manager } = buildManager({
+      user,
+      codes: [{ id: 'c1', email: 'a@x.com', purpose: 'RESET_PASSWORD', codeHash: hashEmailCode('a@x.com', 'RESET_PASSWORD', '222222'), expiresAt: new Date(Date.now() + 1e5), attempts: 0, consumedAt: null, createdAt: new Date() }],
+    });
+    await expect(
+      new ResetPasswordWithEmailCodeUseCase({ manager } as unknown as DataSource).execute('a@x.com', '222222', 'newpass1'),
+    ).rejects.toThrow(EMAIL_CODE_MESSAGES.INVALID);
+    expect(user.passwordHash).toBe('old');
   });
 
   it('keeps an admin lock in place', async () => {

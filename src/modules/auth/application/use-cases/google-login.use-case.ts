@@ -21,7 +21,9 @@ import {
   PATIENT_CODE_PREFIX,
   PATIENT_ROLE_DESCRIPTION,
   PATIENT_ROLE_NAME,
+  STAFF_EMAIL_LOGIN_DISABLED_MESSAGE,
 } from '../../domain/constants/auth.constants';
+import { isStaffAccount } from './staff-account.helper';
 import { User } from '../../domain/entities/user.entity';
 import { IUserRepositoryToken } from '../../domain/repositories/user.repository.interface';
 import type { IUserRepository } from '../../domain/repositories/user.repository.interface';
@@ -66,7 +68,11 @@ export class GoogleLoginUseCase {
     let isNewUser = false;
 
     if (user) {
-      await this.ensureUserCanLogin(user);
+      const isStaff = await this.ensureUserCanLogin(user);
+      // Nhân viên không đăng nhập bằng Google (email chỉ dành cho người bệnh)
+      if (isStaff || (await isStaffAccount(this.dataSource.manager, user.roleId))) {
+        throw new UnauthorizedException(STAFF_EMAIL_LOGIN_DISABLED_MESSAGE);
+      }
     } else {
       const role = await this.ensurePatientRole();
       const passwordHash = await bcrypt.hash(randomUUID(), PASSWORD_HASH_ROUNDS);
@@ -179,7 +185,8 @@ export class GoogleLoginUseCase {
     return Number.isFinite(expiresAtSeconds) && expiresAtSeconds * 1000 <= Date.now();
   }
 
-  private async ensureUserCanLogin(user: User): Promise<void> {
+  /** Kiểm tra tài khoản còn hoạt động; trả về true nếu là tài khoản nhân viên. */
+  private async ensureUserCanLogin(user: User): Promise<boolean> {
     if (!user.isActive || user.lockedAt) {
       throw new UnauthorizedException('Account is disabled or locked');
     }
@@ -187,6 +194,7 @@ export class GoogleLoginUseCase {
     if (staff && !staff.isActive) {
       throw new UnauthorizedException('Tài khoản/Nhân sự đã bị khóa hoặc không còn hoạt động');
     }
+    return !!staff;
   }
 
   private async ensurePatientRole(): Promise<RoleOrmEntity> {

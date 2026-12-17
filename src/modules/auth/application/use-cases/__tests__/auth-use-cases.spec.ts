@@ -61,7 +61,12 @@ describe('Auth Use Cases', () => {
 
   let mockStaff: any = null;
 
+  let mockRoleName = 'ADMIN';
+
   const mockDataSource = {
+    manager: {
+      getRepository: jest.fn(() => ({ findOneBy: jest.fn(async ({ id }: { id: string }) => ({ id, name: mockRoleName })) })),
+    },
     getRepository: jest.fn((entity: any) => {
       if (entity === StaffOrmEntity) {
         return {
@@ -79,6 +84,7 @@ describe('Auth Use Cases', () => {
     usersDb = new Map();
     usersDb.set(mockUser.id, mockUser);
     mockStaff = null;
+    mockRoleName = 'ADMIN';
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -108,9 +114,21 @@ describe('Auth Use Cases', () => {
   });
 
   describe('LoginUseCase', () => {
+    it('rejects a staff account signing in with email (staff use username only)', async () => {
+      await expect(
+        loginUseCase.execute({ email: 'admin@hisdaocare.com', password: 'Admin@HIS2026!' }),
+      ).rejects.toThrow('không dùng email');
+    });
+
+    it('lets a patient account sign in with email', async () => {
+      mockRoleName = 'PATIENT';
+      const result = await loginUseCase.execute({ email: 'admin@hisdaocare.com', password: 'Admin@HIS2026!' });
+      expect(result.accessToken).toBeDefined();
+    });
+
     it('should successfully authenticate user and return tokens', async () => {
       const result = await loginUseCase.execute({
-        email: 'admin@hisdaocare.com',
+        email: 'admin',
         password: 'Admin@HIS2026!',
       });
 
@@ -132,7 +150,7 @@ describe('Auth Use Cases', () => {
     it('should throw UnauthorizedException if password incorrect', async () => {
       await expect(
         loginUseCase.execute({
-          email: 'admin@hisdaocare.com',
+          email: 'admin',
           password: 'WrongPassword',
         })
       ).rejects.toThrow(UnauthorizedException);
@@ -149,7 +167,7 @@ describe('Auth Use Cases', () => {
 
       await expect(
         loginUseCase.execute({
-          email: 'admin@hisdaocare.com',
+          email: 'admin',
           password: 'Admin@HIS2026!',
         })
       ).rejects.toThrow(UnauthorizedException);
@@ -160,7 +178,7 @@ describe('Auth Use Cases', () => {
     it('should successfully rotate tokens', async () => {
       // Setup: first login to save a refresh token hash in db
       const loginTokens = await loginUseCase.execute({
-        email: 'admin@hisdaocare.com',
+        email: 'admin',
         password: 'Admin@HIS2026!',
       });
 
@@ -186,7 +204,7 @@ describe('Auth Use Cases', () => {
     it('should throw UnauthorizedException if staff profile is inactive during refresh', async () => {
       // First login to seed token
       const loginTokens = await loginUseCase.execute({
-        email: 'admin@hisdaocare.com',
+        email: 'admin',
         password: 'Admin@HIS2026!',
       });
 
@@ -210,7 +228,7 @@ describe('Auth Use Cases', () => {
     it('should revoke refresh token hash', async () => {
       // First login to seed token
       await loginUseCase.execute({
-        email: 'admin@hisdaocare.com',
+        email: 'admin',
         password: 'Admin@HIS2026!',
       });
 

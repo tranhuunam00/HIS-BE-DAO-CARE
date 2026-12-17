@@ -9,7 +9,9 @@ import { TokenResponseDto } from '../dtos/token-response.dto';
 import {
   DEFAULT_FAILED_LOGIN_LIMIT,
   PASSWORD_HASH_ROUNDS,
+  STAFF_EMAIL_LOGIN_DISABLED_MESSAGE,
 } from '../../domain/constants/auth.constants';
+import { isEmailIdentity, isStaffAccount } from './staff-account.helper';
 import * as bcrypt from 'bcrypt';
 
 @Injectable()
@@ -41,6 +43,11 @@ export class LoginUseCase {
       const limit = user.failedLoginLimit ?? DEFAULT_FAILED_LOGIN_LIMIT;
       await this.userRepository.save(user.recordFailedLogin(limit));
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
+    }
+
+    // Nhân viên chỉ đăng nhập bằng tên đăng nhập (báo sau khi đúng mật khẩu để không lộ email nhân viên)
+    if (isEmailIdentity(dto.email) && (await isStaffAccount(this.dataSource.manager, user.roleId))) {
+      throw new UnauthorizedException(STAFF_EMAIL_LOGIN_DISABLED_MESSAGE);
     }
 
     const activeBranchId = user.defaultBranchId ?? user.branchScopeIds[0] ?? null;

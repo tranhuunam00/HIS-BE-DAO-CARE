@@ -36,6 +36,8 @@ describe('GoogleLoginUseCase', () => {
   let permissionRepository: {
     find: jest.Mock;
   };
+  let staffRow: { userId: string; isActive: boolean } | null;
+  let roleById: Record<string, { id: string; name: string }>;
   let mockDataSource: DataSource;
 
   beforeEach(() => {
@@ -104,7 +106,12 @@ describe('GoogleLoginUseCase', () => {
       find: jest.fn(async () => []),
     };
 
+    staffRow = null;
+    roleById = {};
     mockDataSource = {
+      manager: {
+        getRepository: jest.fn(() => ({ findOneBy: jest.fn(async ({ id }: { id: string }) => roleById[id] ?? null) })),
+      },
       getRepository: jest.fn((entity: unknown) => {
         if (entity === RoleOrmEntity) {
           return roleRepository;
@@ -117,7 +124,7 @@ describe('GoogleLoginUseCase', () => {
         }
         if (entity === StaffOrmEntity) {
           return {
-            findOneBy: jest.fn(async () => null),
+            findOneBy: jest.fn(async () => staffRow),
           };
         }
         throw new Error('Unexpected repository');
@@ -235,6 +242,23 @@ describe('GoogleLoginUseCase', () => {
     expect(result.activePatientId).toBe('existing-patient-id');
     expect(patientRepository.save).not.toHaveBeenCalled();
     expect(roleRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('refuses Google sign-in for a staff account (staff use username only)', async () => {
+    const staffUser = User.create('staff-user-id', 'patient@example.com', 'bs.nam', 'hash', 'doctor-role-id');
+    usersDb.set(staffUser.id, staffUser);
+    staffRow = { userId: staffUser.id, isActive: true };
+
+    await expect(createUseCase().execute({ idToken: 'valid-google-id-token' })).rejects.toThrow('không dùng email');
+    expect(patientRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('refuses Google sign-in for an admin account without staff profile', async () => {
+    const adminUser = User.create('admin-user-id', 'patient@example.com', 'admin', 'hash', 'admin-role-id');
+    usersDb.set(adminUser.id, adminUser);
+    roleById['admin-role-id'] = { id: 'admin-role-id', name: 'ADMIN' };
+
+    await expect(createUseCase().execute({ idToken: 'valid-google-id-token' })).rejects.toThrow('không dùng email');
   });
 
   describe('linking an existing profile by phone', () => {

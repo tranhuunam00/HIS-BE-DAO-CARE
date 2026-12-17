@@ -100,3 +100,7 @@ export const EMAIL_CODE_MESSAGES = {
   SENT: 'Nếu email hợp lệ, mã 6 số đã được gửi. Mã có hiệu lực 10 phút.',
   RESET_DONE: 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập bằng mật khẩu mới.',
 } as const;
+
+/** Nhân viên không đăng nhập bằng email / Google / mã email: chỉ dùng tên đăng nhập do quản trị cấp. */
+export const STAFF_EMAIL_LOGIN_DISABLED_MESSAGE =
+  'Tài khoản nhân viên đăng nhập bằng tên đăng nhập được cấp, không dùng email. Quên mật khẩu vui lòng liên hệ quản trị viên.';

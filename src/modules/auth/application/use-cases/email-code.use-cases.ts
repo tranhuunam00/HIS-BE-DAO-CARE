@@ -17,6 +17,7 @@ import { EmailVerificationCodeOrmEntity } from '../../infrastructure/database/em
 import { UserOrmEntity } from '../../infrastructure/database/user.entity';
 import { PatientOrmEntity } from '../../../reception/infrastructure/database/patient.entity';
 import { MailService } from '../../infrastructure/services/mail.service';
+import { isStaffAccount } from './staff-account.helper';
 
 const MS_PER_SECOND = 1000;
 const MS_PER_MINUTE = 60 * MS_PER_SECOND;
@@ -101,7 +102,13 @@ export class RequestEmailCodeUseCase {
     }
     const result = { message: EMAIL_CODE_MESSAGES.SENT, expiresInMinutes: EMAIL_CODE_TTL_MINUTES };
     // Quên mật khẩu: không tiết lộ email có tài khoản hay không
-    if (purpose === EMAIL_CODE_PURPOSE.RESET_PASSWORD && (!account || !account.isActive)) return result;
+    // Nhân viên không đặt lại mật khẩu qua email (do quản trị cấp lại)
+    if (
+      purpose === EMAIL_CODE_PURPOSE.RESET_PASSWORD &&
+      (!account || !account.isActive || (await isStaffAccount(manager, account.roleId)))
+    ) {
+      return result;
+    }
 
     const repo = manager.getRepository(EmailVerificationCodeOrmEntity);
     const last = await repo.findOne({ where: { email, purpose }, order: { createdAt: 'DESC' } });
@@ -153,7 +160,9 @@ export class ResetPasswordWithEmailCodeUseCase {
     const manager = this.dataSource.manager;
     {
       const user = await findUserByAccountEmail(manager, email);
-      if (!user || !user.isActive) throw new BadRequestException(EMAIL_CODE_MESSAGES.INVALID);
+      if (!user || !user.isActive || (await isStaffAccount(manager, user.roleId))) {
+        throw new BadRequestException(EMAIL_CODE_MESSAGES.INVALID);
+      }
       await consumeEmailCode(manager, email, EMAIL_CODE_PURPOSE.RESET_PASSWORD, code);
       user.passwordHash = await bcrypt.hash(newPassword, PASSWORD_HASH_ROUNDS);
       user.refreshTokenHash = null;
