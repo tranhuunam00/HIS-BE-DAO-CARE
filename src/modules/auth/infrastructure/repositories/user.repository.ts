@@ -29,8 +29,10 @@ export class UserRepository implements IUserRepository {
   }
 
   async findByLoginIdentity(identity: string): Promise<User | null> {
+    const trimmed = identity.trim();
+    const lower = trimmed.toLowerCase();
     const ormUser = await this.ormRepository.findOne({
-      where: [{ email: identity }, { username: identity }],
+      where: [{ email: lower }, { username: trimmed }],
       relations: { branchScopes: true },
     });
     return ormUser ? this.toDomain(ormUser) : null;

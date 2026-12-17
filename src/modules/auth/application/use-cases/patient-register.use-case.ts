@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { UserOrmEntity } from '../../infrastructure/database/user.entity';
 import { RoleOrmEntity } from '../../infrastructure/database/role.entity';
-import { BranchScopeMode, PASSWORD_HASH_ROUNDS, PATIENT_ROLE_NAME } from '../../domain/constants/auth.constants';
+import { BranchScopeMode, EMAIL_PATIENT_PHONE_PREFIX, PASSWORD_HASH_ROUNDS, PATIENT_ROLE_NAME } from '../../domain/constants/auth.constants';
 import { PatientOrmEntity } from '../../../reception/infrastructure/database/patient.entity';
 import {
   normalizePersonName,
@@ -36,37 +36,41 @@ export class PatientRegisterUseCase {
   constructor(private readonly dataSource: DataSource) {}
 
   async execute(dto: PatientRegisterDto): Promise<PatientRegisterResult> {
-    const phone = dto.phone.trim();
+    const phone = dto.phone?.trim() || null;
     const accountEmail = normalizeEmail(dto.email);
-    const legacyEmail = `${phone}${PATIENT_ACCOUNT_EMAIL_DOMAIN}`;
+    const legacyEmail = phone ? `${phone}${PATIENT_ACCOUNT_EMAIL_DOMAIN}` : null;
 
     // Kiểm mã ngoài giao dịch để số lần nhập sai được ghi lại (chống dò mã)
-    const preExisting = await this.dataSource.manager.findOne(UserOrmEntity, {
-      where: [{ username: phone }, { email: legacyEmail }],
-    });
-    if (preExisting) throw new ConflictException(PATIENT_REGISTER_MESSAGES.ACCOUNT_EXISTS);
+    if (phone && legacyEmail) {
+      const preExisting = await this.dataSource.manager.findOne(UserOrmEntity, {
+        where: [{ username: phone }, { email: legacyEmail }],
+      });
+      if (preExisting) throw new ConflictException(PATIENT_REGISTER_MESSAGES.ACCOUNT_EXISTS);
+    }
     if (await findUserByAccountEmail(this.dataSource.manager, accountEmail)) {
       throw new ConflictException(EMAIL_CODE_MESSAGES.EMAIL_TAKEN);
     }
     await consumeEmailCode(this.dataSource.manager, accountEmail, EMAIL_CODE_PURPOSE.REGISTER, dto.emailCode);
 
     return this.dataSource.transaction(async (manager) => {
-      // Tuần tự hóa đăng ký cùng 1 SĐT để không tạo 2 tài khoản song song
-      await acquireTransactionLock(manager, `patient-register:${phone}`);
+      // Tuần tự hóa đăng ký cùng 1 SĐT hoặc email để không tạo 2 tài khoản song song
+      await acquireTransactionLock(manager, `patient-register:${phone || accountEmail}`);
 
-      const existingUser = await manager.findOne(UserOrmEntity, {
-        where: [{ username: phone }, { email: legacyEmail }],
-      });
-      if (existingUser) {
-        throw new ConflictException(PATIENT_REGISTER_MESSAGES.ACCOUNT_EXISTS);
+      if (phone && legacyEmail) {
+        const existingUser = await manager.findOne(UserOrmEntity, {
+          where: [{ username: phone }, { email: legacyEmail }],
+        });
+        if (existingUser) {
+          throw new ConflictException(PATIENT_REGISTER_MESSAGES.ACCOUNT_EXISTS);
+        }
       }
 
       if (await findUserByAccountEmail(manager, accountEmail)) {
         throw new ConflictException(EMAIL_CODE_MESSAGES.EMAIL_TAKEN);
       }
 
-      const claim = await checkPhoneClaim(manager, phone);
-      if (claim.hasClinicalHistory) {
+      const claim = phone ? await checkPhoneClaim(manager, phone) : null;
+      if (claim?.hasClinicalHistory) {
         throw new ConflictException(PHONE_CLAIM_MESSAGES.HAS_CLINICAL_HISTORY);
       }
 
@@ -90,7 +94,7 @@ export class PatientRegisterUseCase {
 
       // Hồ sơ đặt lịch nhanh trùng tên (chưa khám) => nhận lại, bổ sung thông tin; ngược lại tạo mới
       const wanted = normalizePersonName(dto.fullName);
-      const match = claim.profiles.find((p) => normalizePersonName(p.fullName) === wanted);
+      const match = claim?.profiles.find((p) => normalizePersonName(p.fullName) === wanted);
       let patient: PatientOrmEntity;
       if (match) {
         match.fullName = dto.fullName.trim();
@@ -99,13 +103,14 @@ export class PatientRegisterUseCase {
         if (dto.gender && match.gender === PATIENT_GENDER.OTHER) match.gender = dto.gender;
         patient = await manager.save(match);
       } else {
+        const fallbackPhone = `${EMAIL_PATIENT_PHONE_PREFIX}${randomUUID().replace(/-/g, '').slice(0, 20)}`;
         patient = await manager.save(
           manager.create(PatientOrmEntity, {
             patientCode: await nextSequenceCode(manager, PatientOrmEntity, 'patientCode', patientCodePrefix()),
             fullName: dto.fullName.trim(),
             dob: dto.dob ?? null,
             gender: dto.gender ?? PATIENT_GENDER.OTHER,
-            phone,
+            phone: phone ?? fallbackPhone,
             email: accountEmail,
             address: null,
             cccd: null,

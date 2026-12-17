@@ -103,6 +103,18 @@ describe('PatientRegisterUseCase', () => {
     expect(manager.save).not.toHaveBeenCalled();
   });
 
+  it('creates an account by email only when phone is omitted', async () => {
+    const { phone: _omit, ...emailOnlyDto } = dto;
+    const result = await useCase().execute(emailOnlyDto);
+
+    const user = saved.find((r) => r.email === 'an@gmail.com');
+    expect(user).toMatchObject({ username: null, email: 'an@gmail.com', roleId: 'patient-role', isActive: true });
+    const patient = saved.find((r) => r.fullName === dto.fullName);
+    expect(patient).toMatchObject({ email: 'an@gmail.com', dob: dto.dob, gender: 'MALE' });
+    expect(patient.phone).toMatch(/^EMAIL-/);
+    expect(result.linkedExistingProfile).toBe(false);
+  });
+
   it('creates nothing when the email code is wrong', async () => {
     (consumeEmailCode as jest.Mock).mockRejectedValue(new Error(EMAIL_CODE_MESSAGES.INVALID));
 

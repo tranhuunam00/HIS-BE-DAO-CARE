@@ -5,7 +5,7 @@ import { EMAIL_CODE_PATTERN } from './email-code.dto';
 
 export const VN_MOBILE_PATTERN = /^0\d{9}$/;
 
-/** Bệnh nhân tự đăng ký tài khoản app bằng số điện thoại + mật khẩu, xác thực email bằng mã 6 số. */
+/** Bệnh nhân tự đăng ký tài khoản app bằng email (mã 6 số) + mật khẩu; tạm ẩn SĐT khi chưa có OTP SMS. */
 export class PatientRegisterDto {
   @ApiProperty({ example: 'Nguyễn Văn An' })
   @IsString()
@@ -13,10 +13,11 @@ export class PatientRegisterDto {
   @MaxLength(120)
   fullName: string;
 
-  @ApiProperty({ example: '0912345678', description: 'Số điện thoại 10 số, dùng làm tên đăng nhập' })
+  @ApiPropertyOptional({ example: '0912345678', description: 'Số điện thoại 10 số (tùy chọn khi đăng ký bằng email)' })
+  @IsOptional()
   @IsString()
   @Matches(VN_MOBILE_PATTERN, { message: 'Số điện thoại gồm 10 chữ số, bắt đầu bằng 0' })
-  phone: string;
+  phone?: string;
 
   @ApiProperty({ example: 'nguyenvan.an@gmail.com', description: 'Email nhận mã xác thực; dùng để đăng nhập và lấy lại mật khẩu' })
   @IsEmail({}, { message: 'Email không hợp lệ' })

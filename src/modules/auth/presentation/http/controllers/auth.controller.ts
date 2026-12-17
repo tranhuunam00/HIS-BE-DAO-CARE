@@ -103,18 +103,19 @@ export class AuthController {
   @ApiResponse({ status: 429, description: 'Gửi quá nhiều yêu cầu' })
   async patientRegister(@Body() dto: PatientRegisterDto, @Req() req: Request): Promise<TokenResponseDto> {
     const result = await this.patientRegisterUseCase.execute(dto);
+    const loginIdentity = dto.phone?.trim() || normalizeEmail(dto.email);
     await this.createAuditLogUseCase.execute({
       userId: result.userId,
-      userName: dto.phone,
+      userName: loginIdentity,
       userRole: PATIENT_ROLE_NAME,
       action: AUDIT_LOG_ACTION.PATIENT_SELF_REGISTER,
       module: AUDIT_LOG_MODULE.AUTH,
       description:
-        `Bệnh nhân tự đăng ký tài khoản app ${dto.phone}` +
+        `Bệnh nhân tự đăng ký tài khoản app ${loginIdentity}` +
         (result.linkedExistingProfile ? ' (nhận lại hồ sơ đặt lịch nhanh)' : ''),
       ipAddress: this.clientIp(req),
     });
-    return await this.loginUseCase.execute({ email: dto.phone, password: dto.password }, this.clientIp(req));
+    return await this.loginUseCase.execute({ email: loginIdentity, password: dto.password }, this.clientIp(req));
   }
 
   @Post('email-codes')
