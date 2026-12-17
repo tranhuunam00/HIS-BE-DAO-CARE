@@ -66,6 +66,7 @@ export const AUDIT_LOG_ACTION = {
   DELETE_ALLERGY: 'DELETE_ALLERGY',
   CANCEL_APPOINTMENT: 'CANCEL_APPOINTMENT',
   PATIENT_SELF_REGISTER: 'PATIENT_SELF_REGISTER',
+  RESET_PASSWORD_BY_EMAIL: 'RESET_PASSWORD_BY_EMAIL',
   CHANGE_OWN_PASSWORD: 'CHANGE_OWN_PASSWORD',
 } as const;
 
@@ -78,3 +79,23 @@ export const AUDIT_LOG_MODULE = {
 
 export type AuditLogAction = (typeof AUDIT_LOG_ACTION)[keyof typeof AUDIT_LOG_ACTION];
 export type AuditLogModule = (typeof AUDIT_LOG_MODULE)[keyof typeof AUDIT_LOG_MODULE];
+
+/** Mã xác thực 6 số gửi qua email (đăng ký, quên mật khẩu). */
+export const EMAIL_CODE_PURPOSE = {
+  REGISTER: 'REGISTER',
+  RESET_PASSWORD: 'RESET_PASSWORD',
+} as const;
+export type EmailCodePurpose = (typeof EMAIL_CODE_PURPOSE)[keyof typeof EMAIL_CODE_PURPOSE];
+export const EMAIL_CODE_LENGTH = 6;
+export const EMAIL_CODE_TTL_MINUTES = 10;
+export const EMAIL_CODE_RESEND_COOLDOWN_SECONDS = 60;
+export const EMAIL_CODE_MAX_ATTEMPTS = 5;
+export const EMAIL_CODE_MESSAGES = {
+  INVALID: 'Mã xác thực không đúng hoặc đã hết hạn. Vui lòng gửi lại mã.',
+  TOO_MANY_ATTEMPTS: 'Nhập sai quá số lần cho phép. Vui lòng gửi lại mã mới.',
+  COOLDOWN: 'Vui lòng đợi {s} giây trước khi gửi lại mã.',
+  EMAIL_TAKEN: 'Email này đã được dùng cho tài khoản khác. Vui lòng đăng nhập hoặc dùng “Quên mật khẩu”.',
+  SEND_FAILED: 'Không gửi được email lúc này. Vui lòng thử lại sau.',
+  SENT: 'Nếu email hợp lệ, mã 6 số đã được gửi. Mã có hiệu lực 10 phút.',
+  RESET_DONE: 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập bằng mật khẩu mới.',
+} as const;

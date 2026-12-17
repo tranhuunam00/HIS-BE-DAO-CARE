@@ -1,10 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsIn, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsDateString, IsEmail, IsIn, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { PATIENT_GENDER } from '../../../../common/constants/workflow.constants';
+import { EMAIL_CODE_PATTERN } from './email-code.dto';
 
 export const VN_MOBILE_PATTERN = /^0\d{9}$/;
 
-/** Bệnh nhân tự đăng ký tài khoản app bằng số điện thoại + mật khẩu. */
+/** Bệnh nhân tự đăng ký tài khoản app bằng số điện thoại + mật khẩu, xác thực email bằng mã 6 số. */
 export class PatientRegisterDto {
   @ApiProperty({ example: 'Nguyễn Văn An' })
   @IsString()
@@ -16,6 +17,15 @@ export class PatientRegisterDto {
   @IsString()
   @Matches(VN_MOBILE_PATTERN, { message: 'Số điện thoại gồm 10 chữ số, bắt đầu bằng 0' })
   phone: string;
+
+  @ApiProperty({ example: 'nguyenvan.an@gmail.com', description: 'Email nhận mã xác thực; dùng để đăng nhập và lấy lại mật khẩu' })
+  @IsEmail({}, { message: 'Email không hợp lệ' })
+  @MaxLength(200)
+  email: string;
+
+  @ApiProperty({ example: '123456', description: 'Mã 6 số gửi tới email (POST /auth/email-codes, purpose REGISTER)' })
+  @Matches(EMAIL_CODE_PATTERN, { message: 'Mã xác thực gồm 6 chữ số' })
+  emailCode: string;
 
   @ApiProperty({ minLength: 6 })
   @IsString()

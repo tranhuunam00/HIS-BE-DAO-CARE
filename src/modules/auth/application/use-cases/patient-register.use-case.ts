@@ -14,12 +14,14 @@ import { PATIENT_GENDER } from '../../../../common/constants/workflow.constants'
 import { acquireTransactionLock, nextSequenceCode } from '../../../../common/database/sequence.helpers';
 import { PatientRegisterDto } from '../dtos/patient-register.dto';
 import { checkPhoneClaim, PHONE_CLAIM_MESSAGES } from '../services/patient-phone-claim.policy';
+import { EMAIL_CODE_MESSAGES, EMAIL_CODE_PURPOSE } from '../../domain/constants/auth.constants';
+import { consumeEmailCode, findUserByAccountEmail, normalizeEmail } from './email-code.use-cases';
 
 export const PATIENT_ACCOUNT_EMAIL_DOMAIN = '@hisdaocare.com';
 
 export const PATIENT_REGISTER_MESSAGES = {
   ACCOUNT_EXISTS:
-    'Số điện thoại này đã có tài khoản. Vui lòng đăng nhập; nếu quên mật khẩu hãy liên hệ lễ tân để cấp lại.',
+    'Số điện thoại này đã có tài khoản. Vui lòng đăng nhập; nếu quên mật khẩu hãy dùng “Quên mật khẩu”.',
   ROLE_MISSING: 'Hệ thống chưa cấu hình vai trò bệnh nhân',
 } as const;
 
@@ -35,17 +37,32 @@ export class PatientRegisterUseCase {
 
   async execute(dto: PatientRegisterDto): Promise<PatientRegisterResult> {
     const phone = dto.phone.trim();
-    const accountEmail = `${phone}${PATIENT_ACCOUNT_EMAIL_DOMAIN}`;
+    const accountEmail = normalizeEmail(dto.email);
+    const legacyEmail = `${phone}${PATIENT_ACCOUNT_EMAIL_DOMAIN}`;
+
+    // Kiểm mã ngoài giao dịch để số lần nhập sai được ghi lại (chống dò mã)
+    const preExisting = await this.dataSource.manager.findOne(UserOrmEntity, {
+      where: [{ username: phone }, { email: legacyEmail }],
+    });
+    if (preExisting) throw new ConflictException(PATIENT_REGISTER_MESSAGES.ACCOUNT_EXISTS);
+    if (await findUserByAccountEmail(this.dataSource.manager, accountEmail)) {
+      throw new ConflictException(EMAIL_CODE_MESSAGES.EMAIL_TAKEN);
+    }
+    await consumeEmailCode(this.dataSource.manager, accountEmail, EMAIL_CODE_PURPOSE.REGISTER, dto.emailCode);
 
     return this.dataSource.transaction(async (manager) => {
       // Tuần tự hóa đăng ký cùng 1 SĐT để không tạo 2 tài khoản song song
       await acquireTransactionLock(manager, `patient-register:${phone}`);
 
       const existingUser = await manager.findOne(UserOrmEntity, {
-        where: [{ username: phone }, { email: accountEmail }],
+        where: [{ username: phone }, { email: legacyEmail }],
       });
       if (existingUser) {
         throw new ConflictException(PATIENT_REGISTER_MESSAGES.ACCOUNT_EXISTS);
+      }
+
+      if (await findUserByAccountEmail(manager, accountEmail)) {
+        throw new ConflictException(EMAIL_CODE_MESSAGES.EMAIL_TAKEN);
       }
 
       const claim = await checkPhoneClaim(manager, phone);
@@ -78,6 +95,7 @@ export class PatientRegisterUseCase {
       if (match) {
         match.fullName = dto.fullName.trim();
         if (!match.dob && dto.dob) match.dob = dto.dob;
+        if (!match.email) match.email = accountEmail;
         if (dto.gender && match.gender === PATIENT_GENDER.OTHER) match.gender = dto.gender;
         patient = await manager.save(match);
       } else {
@@ -88,7 +106,7 @@ export class PatientRegisterUseCase {
             dob: dto.dob ?? null,
             gender: dto.gender ?? PATIENT_GENDER.OTHER,
             phone,
-            email: null,
+            email: accountEmail,
             address: null,
             cccd: null,
             guardianName: null,

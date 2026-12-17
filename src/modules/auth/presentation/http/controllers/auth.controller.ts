@@ -6,6 +6,8 @@ import { RegisterUseCase } from '../../../application/use-cases/register.use-cas
 import { PatientRegisterUseCase } from '../../../application/use-cases/patient-register.use-case';
 import { CreateAuditLogUseCase } from '../../../application/use-cases/create-audit-log.use-case';
 import { PatientRegisterDto } from '../../../application/dtos/patient-register.dto';
+import { EmailCodeMessageDto, RequestEmailCodeDto, ResetPasswordWithCodeDto } from '../../../application/dtos/email-code.dto';
+import { RequestEmailCodeUseCase, ResetPasswordWithEmailCodeUseCase, normalizeEmail } from '../../../application/use-cases/email-code.use-cases';
 import { AUDIT_LOG_ACTION, AUDIT_LOG_MODULE, PATIENT_ROLE_NAME } from '../../../domain/constants/auth.constants';
 import { RefreshTokenUseCase } from '../../../application/use-cases/refresh-token.use-case';
 import { LogoutUseCase } from '../../../application/use-cases/logout.use-case';
@@ -45,6 +47,8 @@ export class AuthController {
     private readonly patientRegisterUseCase: PatientRegisterUseCase,
     private readonly createAuditLogUseCase: CreateAuditLogUseCase,
     private readonly changeOwnPasswordUseCase: ChangeOwnPasswordUseCase,
+    private readonly requestEmailCodeUseCase: RequestEmailCodeUseCase,
+    private readonly resetPasswordWithEmailCodeUseCase: ResetPasswordWithEmailCodeUseCase,
   ) {}
 
   /** IP thật (Express đã tính theo 'trust proxy'); không đọc thẳng X-Forwarded-For vì client tự gửi được. */
@@ -111,6 +115,43 @@ export class AuthController {
       ipAddress: this.clientIp(req),
     });
     return await this.loginUseCase.execute({ email: dto.phone, password: dto.password }, this.clientIp(req));
+  }
+
+  @Post('email-codes')
+  @UseGuards(ThrottlerGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Gửi mã 6 số qua email (công khai)',
+    description:
+      'purpose=REGISTER: trước khi đăng ký tài khoản bệnh nhân (409 nếu email đã có tài khoản). ' +
+      'purpose=RESET_PASSWORD: quên mật khẩu; luôn trả 200 để không lộ email có tài khoản hay không. ' +
+      'Mã hiệu lực 10 phút, gửi lại sau 60 giây, sai tối đa 5 lần.',
+  })
+  @ApiResponse({ status: 200, type: EmailCodeMessageDto })
+  @ApiResponse({ status: 409, description: 'Email đã có tài khoản (REGISTER)' })
+  @ApiResponse({ status: 429, description: 'Gửi lại quá sớm' })
+  async requestEmailCode(@Body() dto: RequestEmailCodeDto): Promise<EmailCodeMessageDto> {
+    return this.requestEmailCodeUseCase.execute(dto.email, dto.purpose);
+  }
+
+  @Post('forgot-password/reset')
+  @UseGuards(ThrottlerGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Đặt lại mật khẩu bằng mã 6 số gửi qua email (công khai)' })
+  @ApiResponse({ status: 200, type: EmailCodeMessageDto })
+  @ApiResponse({ status: 400, description: 'Mã sai, hết hạn hoặc nhập sai quá 5 lần' })
+  async resetPasswordWithCode(@Body() dto: ResetPasswordWithCodeDto, @Req() req: Request): Promise<EmailCodeMessageDto> {
+    const result = await this.resetPasswordWithEmailCodeUseCase.execute(dto.email, dto.code, dto.newPassword);
+    await this.createAuditLogUseCase.execute({
+      userId: undefined,
+      userName: normalizeEmail(dto.email),
+      userRole: 'N/A',
+      action: AUDIT_LOG_ACTION.RESET_PASSWORD_BY_EMAIL,
+      module: AUDIT_LOG_MODULE.AUTH,
+      description: `Đặt lại mật khẩu bằng mã email cho ${normalizeEmail(dto.email)}`,
+      ipAddress: this.clientIp(req),
+    });
+    return result;
   }
 
   @Post('google')
