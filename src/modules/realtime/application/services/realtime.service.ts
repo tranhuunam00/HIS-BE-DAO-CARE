@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, IsNull, Repository } from 'typeorm';
-import { randomBytes } from 'crypto';
+import { createHmac, randomBytes } from 'crypto';
 import {
   CareConversationOrmEntity,
   CareMessageOrmEntity,
@@ -366,18 +366,31 @@ export class RealtimeService {
   }
 
   /**
-   * ICE servers cho WebRTC. Chỉ có STUN thì gọi qua 4G/NAT đối xứng thường không có tiếng/hình,
-   * nên cấu hình TURN qua env: TURN_URLS (phân tách dấu phẩy), TURN_USERNAME, TURN_CREDENTIAL.
+   * ICE servers cho WebRTC. Chỉ có STUN thì gọi qua 4G/NAT đối xứng thường không có tiếng/hình.
+   * - TURN tự dựng (coturn `--use-auth-secret`): đặt TURN_SECRET (+ TURN_URLS hoặc TURN_HOST) → mỗi lần gọi
+   *   sinh mật khẩu có hạn theo chuẩn TURN REST API (username = "<hết hạn>:<userId>", HMAC-SHA1 base64).
+   * - TURN dịch vụ ngoài với tài khoản cố định: TURN_URLS + TURN_USERNAME + TURN_CREDENTIAL.
    */
-  getIceServers() {
+  getIceServers(user?: { sub?: string } | null, now: number = Date.now()) {
     const servers: { urls: string | string[]; username?: string; credential?: string }[] = [
       { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
     ];
-    const turnUrls = (process.env.TURN_URLS || '')
+    const secret = (process.env.TURN_SECRET || '').trim();
+    const host = (process.env.TURN_HOST || '').trim();
+    let turnUrls = (process.env.TURN_URLS || '')
       .split(',')
       .map((u) => u.trim())
       .filter(Boolean);
-    if (turnUrls.length) {
+    if (!turnUrls.length && secret && host) {
+      turnUrls = [`turn:${host}:3478?transport=udp`, `turn:${host}:3478?transport=tcp`];
+    }
+    if (turnUrls.length && secret) {
+      const ttl = Math.max(300, Number(process.env.TURN_TTL_SECONDS) || 12 * 3600);
+      const expiresAt = Math.floor(now / 1000) + ttl;
+      const username = `${expiresAt}:${user?.sub || 'dcare'}`;
+      const credential = createHmac('sha1', secret).update(username).digest('base64');
+      servers.push({ urls: turnUrls, username, credential });
+    } else if (turnUrls.length) {
       servers.push({
         urls: turnUrls,
         username: process.env.TURN_USERNAME || undefined,

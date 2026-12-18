@@ -136,8 +136,8 @@ export class RealtimeController {
 
   @Get('ice-servers')
   @ApiOperation({ summary: 'Cấu hình STUN/TURN cho WebRTC (TURN giúp gọi qua 4G/NAT có tiếng & hình)' })
-  getIceServers() {
-    return this.service.getIceServers();
+  getIceServers(@CurrentUser() user: RequestUser) {
+    return this.service.getIceServers(user);
   }
 
   @Post('push-tokens')

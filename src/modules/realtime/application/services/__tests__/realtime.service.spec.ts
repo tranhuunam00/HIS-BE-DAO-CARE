@@ -138,4 +138,45 @@ describe('RealtimeService', () => {
     expect(ended.durationSeconds).toBeGreaterThanOrEqual(0);
     expect(ended.callSummary).toBe('Ổn định, tiếp tục toa cũ');
   });
+
+  describe('getIceServers (TURN)', () => {
+    const KEYS = ['TURN_SECRET', 'TURN_HOST', 'TURN_URLS', 'TURN_USERNAME', 'TURN_CREDENTIAL', 'TURN_TTL_SECONDS'];
+    const saved: Record<string, string | undefined> = {};
+    beforeEach(() => KEYS.forEach((k) => { saved[k] = process.env[k]; delete process.env[k]; }));
+    afterEach(() => KEYS.forEach((k) => { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }));
+
+    it('chỉ có STUN khi chưa cấu hình TURN', () => {
+      const { service } = setup();
+      const res = service.getIceServers({ sub: 'u1' });
+      expect(res.hasTurn).toBe(false);
+      expect(res.iceServers).toHaveLength(1);
+    });
+
+    it('coturn tự dựng: sinh mật khẩu có hạn theo chuẩn TURN REST API', () => {
+      process.env.TURN_SECRET = 's3cret';
+      process.env.TURN_HOST = 'dcare.home-care.vn';
+      const { service } = setup();
+      const now = Date.UTC(2026, 11, 18, 8, 0, 0);
+      const res = service.getIceServers({ sub: 'user-1' }, now);
+      const turn = res.iceServers[1];
+      expect(res.hasTurn).toBe(true);
+      expect(turn.urls).toEqual([
+        'turn:dcare.home-care.vn:3478?transport=udp',
+        'turn:dcare.home-care.vn:3478?transport=tcp',
+      ]);
+      const expires = now / 1000 + 12 * 3600;
+      expect(turn.username).toBe(`${expires}:user-1`);
+      const expected = require('crypto').createHmac('sha1', 's3cret').update(`${expires}:user-1`).digest('base64');
+      expect(turn.credential).toBe(expected);
+    });
+
+    it('TURN dịch vụ ngoài: dùng tài khoản cố định', () => {
+      process.env.TURN_URLS = 'turn:turn.example.com:3478, turns:turn.example.com:5349';
+      process.env.TURN_USERNAME = 'u';
+      process.env.TURN_CREDENTIAL = 'p';
+      const { service } = setup();
+      const turn = service.getIceServers({ sub: 'x' }).iceServers[1];
+      expect(turn).toEqual({ urls: ['turn:turn.example.com:3478', 'turns:turn.example.com:5349'], username: 'u', credential: 'p' });
+    });
+  });
 });

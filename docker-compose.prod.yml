@@ -14,3 +14,43 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  # TURN server cho khám từ xa WebRTC: gọi qua 4G/5G (CGNAT) chỉ có STUN thì không nối được.
+  # Bật bằng cách thêm vào .env trên VPS:  COMPOSE_PROFILES=turn  +  TURN_SECRET=<chuỗi ngẫu nhiên dài>
+  # Mở tường lửa VPS: 3478/udp, 3478/tcp, 49160-49359/udp.
+  coturn:
+    image: coturn/coturn:4.6
+    container_name: his-coturn
+    profiles: ["turn"]
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - -n
+      - --log-file=stdout
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49359
+      - --external-ip=$$(detect-external-ip)
+      - --realm=${TURN_REALM:-dcare.home-care.vn}
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET:-}
+      - --fingerprint
+      - --no-cli
+      - --no-tls
+      - --no-dtls
+      - --no-multicast-peers
+      # Không cho TURN làm cầu vào mạng nội bộ của VPS
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --total-quota=200
+      - --stale-nonce=600
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
