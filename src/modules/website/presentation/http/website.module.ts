@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { MedicalModule } from '../../../medical/presentation/http/medical.module';
 import { IWebsiteRepositoryToken } from '../../domain/repositories/website.repository.interface';
 import { WebsiteRepository } from '../../infrastructure/repositories/website.repository';
 import { MembershipPackageOrmEntity } from '../../infrastructure/database/membership-package.entity';
@@ -49,6 +50,7 @@ import { WebsiteAdminController } from './controllers/website-admin.controller';
 
 @Module({
   imports: [
+    MedicalModule,
     TypeOrmModule.forFeature([
       MembershipPackageOrmEntity,
       MembershipBenefitOrmEntity,

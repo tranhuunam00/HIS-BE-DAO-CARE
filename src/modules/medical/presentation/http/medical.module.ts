@@ -118,6 +118,7 @@ import { ToggleMedicationStatusUseCase } from '../../application/use-cases/toggl
     IServiceRepositoryToken,
     IIcd10RepositoryToken,
     IMedicationRepositoryToken,
+    StorageService,
   ],
 })
 export class MedicalModule {}

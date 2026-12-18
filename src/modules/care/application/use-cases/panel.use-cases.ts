@@ -306,6 +306,35 @@ export class GetCarePanelUseCase {
   }
 }
 
+const INFECTIOUS_CODE_PREFIXES = ['A', 'B', 'J00', 'J01', 'J02', 'J03', 'J04', 'J05', 'J06', 'J09', 'J10', 'J11', 'J12', 'U07'];
+const INFECTIOUS_KEYWORDS = /(cúm|sốt xuất huyết|tay chân miệng|thủy đậu|sởi|quai bị|covid|lao phổi|viêm gan [ab]|tiêu chảy nhiễm)/i;
+
+function infectiousInHousehold(
+  records: MedicalRecordBrief[],
+  household: Household | null,
+  now: Date,
+): string[] {
+  const cutoff = now.getTime() - 30 * MS_PER_DAY;
+  const memberName = new Map<string, string>();
+  (household?.members ?? []).forEach((m) => {
+    if (m.patientId) memberName.set(m.patientId, m.patient?.fullName ?? m.displayName ?? '');
+  });
+  const matched: string[] = [];
+  for (const r of records) {
+    if (r.updatedAt.getTime() < cutoff) continue;
+    for (const d of r.diagnoses) {
+      const code = (d.code ?? '').toUpperCase();
+      const hitCode = INFECTIOUS_CODE_PREFIXES.some((p) => code.startsWith(p));
+      const hitText = INFECTIOUS_KEYWORDS.test(d.name ?? '');
+      if (hitCode || hitText) {
+        const who = memberName.get(r.patientId);
+        matched.push(who ? `${d.name} (${who})` : d.name);
+      }
+    }
+  }
+  return [...new Set(matched)];
+}
+
 /** Bệnh án tổng hợp của một người bệnh (SOAP + phả hệ + thuốc + dòng thời gian). */
 @Injectable()
 export class GetPatientChartUseCase {
@@ -337,6 +366,7 @@ export class GetPatientChartUseCase {
       meds,
       allergies,
       vitals,
+      symptomAttachments,
     ] = await Promise.all([
       this.repo.listAlerts({ patientIds: memberIds }),
       this.repo.latestVitals(memberIds),
@@ -350,6 +380,9 @@ export class GetPatientChartUseCase {
       this.repo.listVitals(patientId, {
         from: new Date(now.getTime() - CHART_VITAL_DAYS * MS_PER_DAY),
       }),
+      this.repo.listSymptomAttachments
+        ? this.repo.listSymptomAttachments(patientId)
+        : Promise.resolve([]),
     ]);
     const recordMap = latestRecordByPatient(records);
     const visitMap = lastVisitByPatient(visits);
@@ -488,6 +521,8 @@ export class GetPatientChartUseCase {
       referrals: referrals.map(stripSecrets),
       vaccinations,
       screenings,
+      symptomAttachments,
+      infectiousConditions: infectiousInHousehold(records, household, now),
       timeline,
     };
   }

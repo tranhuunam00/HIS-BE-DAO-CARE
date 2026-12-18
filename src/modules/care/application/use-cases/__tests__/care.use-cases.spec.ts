@@ -16,6 +16,7 @@ import {
   GetMyHouseholdUseCase,
   RemoveHouseholdMemberUseCase,
   UpdateHouseholdMemberUseCase,
+  UpdateHouseholdUseCase,
 } from '../household.use-cases';
 import {
   ListVitalsUseCase,
@@ -174,6 +175,28 @@ describe('Household use cases', () => {
     );
     await remove.execute(PATIENT_USER, member.id);
     expect(ctx.repo.members).toHaveLength(1);
+  });
+
+  it('chủ hộ cập nhật chi nhánh, bác sĩ gia đình và môi trường sống; chặn đổi điều dưỡng', async () => {
+    const ctx = setup();
+    const h = await household(ctx);
+    const update = new UpdateHouseholdUseCase(ctx.repo, ctx.access);
+    const saved = await update.execute(PATIENT_USER, h.id, {
+      branchId: 'branch-1',
+      primaryDoctorId: 's-mai',
+      environmentNote: 'Nhà có người cao tuổi, bậc thềm thấp',
+    });
+    expect(saved).toMatchObject({
+      branchId: 'branch-1',
+      primaryDoctorId: 's-mai',
+      environmentNote: 'Nhà có người cao tuổi, bậc thềm thấp',
+    });
+    await expect(
+      update.execute(PATIENT_USER, h.id, { primaryNurseId: 'n-1' }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      update.execute(OTHER_PATIENT, h.id, { environmentNote: 'x' }),
+    ).rejects.toThrow(ForbiddenException);
   });
 });
 

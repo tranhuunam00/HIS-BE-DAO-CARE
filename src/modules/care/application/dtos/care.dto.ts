@@ -49,6 +49,17 @@ export class CreateHouseholdDto {
   @IsOptional()
   @IsUUID()
   branchId?: string;
+
+  @ApiPropertyOptional({ description: 'BSGĐ phụ trách' })
+  @IsOptional()
+  @IsUUID()
+  primaryDoctorId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  environmentNote?: string;
 }
 
 export class UpdateHouseholdDto {

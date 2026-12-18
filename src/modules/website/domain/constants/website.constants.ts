@@ -33,6 +33,16 @@ export const REGISTRATION_STATUS = {
 export type RegistrationStatus =
   (typeof REGISTRATION_STATUS)[keyof typeof REGISTRATION_STATUS];
 
+/** Phương thức thanh toán chọn khi đăng ký gói thành viên trên Website / App. */
+export const REGISTRATION_PAYMENT_METHOD = {
+  VNPAY: 'VNPAY',
+  MOMO: 'MOMO',
+  CARD: 'CARD',
+  COUNTER: 'COUNTER',
+} as const;
+export type RegistrationPaymentMethod =
+  (typeof REGISTRATION_PAYMENT_METHOD)[keyof typeof REGISTRATION_PAYMENT_METHOD];
+
 /** Trạng thái yêu cầu hỗ trợ. */
 export const SUPPORT_STATUS = {
   NEW: 'NEW',

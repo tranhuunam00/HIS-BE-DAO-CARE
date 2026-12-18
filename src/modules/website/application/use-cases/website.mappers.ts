@@ -54,6 +54,8 @@ export const toRegistrationDto = (
   fullName: r.fullName,
   phone: r.phone,
   note: r.note,
+  paymentMethod: r.paymentMethod ?? null,
+  householdId: r.householdId ?? null,
   quotedAmount: r.quotedAmount,
   status: r.status,
   staffNote: r.staffNote,
@@ -69,6 +71,7 @@ export const toRegistrationReceipt = (
   packageName,
   memberCount: r.memberCount,
   quotedAmount: r.quotedAmount,
+  paymentMethod: r.paymentMethod ?? null,
   status: r.status,
 });
 

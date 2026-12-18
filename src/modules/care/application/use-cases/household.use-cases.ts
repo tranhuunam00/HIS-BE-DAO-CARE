@@ -32,6 +32,8 @@ export interface CreateHouseholdInput {
   ownerPatientId: string;
   name?: string | null;
   branchId?: string | null;
+  primaryDoctorId?: string | null;
+  environmentNote?: string | null;
 }
 
 export interface AddMemberInput {
@@ -147,9 +149,9 @@ export class CreateHouseholdUseCase {
       code: `${HOUSEHOLD_CODE_PREFIX}-${String(seq).padStart(HOUSEHOLD_CODE_DIGITS, '0')}`,
       name: input.name?.trim() || `HỘ ${owner.fullName.toUpperCase()}`,
       branchId: input.branchId ?? null,
-      primaryDoctorId: null,
+      primaryDoctorId: input.primaryDoctorId ?? null,
       primaryNurseId: null,
-      environmentNote: null,
+      environmentNote: input.environmentNote ?? null,
     });
     await this.repo.addMember({
       householdId: household.id,
@@ -183,12 +185,7 @@ export class UpdateHouseholdUseCase {
     const household = await this.repo.findHouseholdById(id);
     if (!household)
       throw new NotFoundException(CARE_MESSAGES.HOUSEHOLD_NOT_FOUND);
-    const staffFields = [
-      'branchId',
-      'primaryDoctorId',
-      'primaryNurseId',
-      'environmentNote',
-    ] as const;
+    const staffFields = ['primaryNurseId'] as const;
     if (this.access.isPatient(user)) {
       await assertCanManage(this.access, user, household);
       if (staffFields.some((k) => input[k] !== undefined))

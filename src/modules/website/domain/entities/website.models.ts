@@ -84,6 +84,8 @@ export interface MembershipRegistration {
   phone: string;
   note: string | null;
   userId: string | null;
+  householdId?: string | null;
+  paymentMethod?: string | null;
   quotedAmount: number | null;
   status: string;
   handledBy: string | null;
@@ -136,6 +138,7 @@ export interface StaffPublicProfile {
   familyCapacity: number | null;
   isAcceptingFamilies: boolean;
   isListed: boolean;
+  fiveStarRate?: number | null;
   /** Đã được Nhân sự duyệt (hồ sơ cá nhân trang 60–61) */
   specialtyLevel?: string | null;
   specialtyGroup?: string | null;

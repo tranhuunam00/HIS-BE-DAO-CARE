@@ -66,6 +66,9 @@ export class AppointmentOrmEntity {
   @Column({ type: 'text', nullable: true })
   notes: string | null;
 
+  @Column({ name: 'symptom_images', type: 'jsonb', default: () => "'[]'" })
+  symptomImages: string[];
+
   @Column({ type: 'varchar', nullable: true })
   phone: string | null;
 

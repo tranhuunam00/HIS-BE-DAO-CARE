@@ -151,6 +151,8 @@ const toRegistration = (
   phone: o.phone,
   note: o.note,
   userId: o.userId,
+  householdId: o.householdId ?? null,
+  paymentMethod: o.paymentMethod ?? null,
   quotedAmount: num(o.quotedAmount),
   status: o.status,
   handledBy: o.handledBy,
@@ -185,6 +187,7 @@ const toStaffProfile = (
   familyCapacity: o.familyCapacity,
   isAcceptingFamilies: o.isAcceptingFamilies,
   isListed: o.isListed,
+  fiveStarRate: num(o.fiveStarRate),
   specialtyLevel: o.specialtyLevel,
   specialtyGroup: o.specialtyGroup,
   focusAreas: o.focusAreas ?? [],
@@ -592,7 +595,12 @@ export class WebsiteRepository implements IWebsiteRepository {
 
   async saveStaffProfile(profile: StaffPublicProfile) {
     return toStaffProfile(
-      await this.staffProfiles.save(this.staffProfiles.create(profile)),
+      await this.staffProfiles.save(
+        this.staffProfiles.create({
+          ...profile,
+          fiveStarRate: str(profile.fiveStarRate),
+        }),
+      ),
     );
   }
 

@@ -42,6 +42,7 @@ import {
   VaccinationOrmEntity,
 } from '../database/care.entity';
 import { PatientOrmEntity } from '../../../reception/infrastructure/database/patient.entity';
+import { AppointmentOrmEntity } from '../../../reception/infrastructure/database/appointment.entity';
 import { PatientVisitOrmEntity } from '../../../reception/infrastructure/database/patient-visit.entity';
 import { StaffOrmEntity } from '../../../org/infrastructure/database/staff.entity';
 import { MedicalRecordOrmEntity } from '../../../clinical/infrastructure/database/medical-record.entity';
@@ -617,5 +618,23 @@ export class CareRepository implements ICareRepository {
       .getRepository(PatientAllergyOrmEntity)
       .find({ where: { patientId } });
     return rows.map((a) => a.allergen);
+  }
+
+  async listSymptomAttachments(patientId: string) {
+    const rows = await this.dataSource
+      .getRepository(AppointmentOrmEntity)
+      .find({
+        where: { patientId },
+        order: { appointmentDate: 'DESC', createdAt: 'DESC' },
+        take: 10,
+      });
+    return rows
+      .filter((a) => (a.symptomImages?.length ?? 0) > 0)
+      .map((a) => ({
+        appointmentId: a.id,
+        appointmentDate: a.appointmentDate,
+        notes: a.notes ?? null,
+        images: a.symptomImages ?? [],
+      }));
   }
 }

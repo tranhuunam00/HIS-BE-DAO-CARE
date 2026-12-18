@@ -101,6 +101,7 @@ function buildDoctor(
       households,
     ),
     retentionPercent: retentionPercent(visitCounts),
+    fiveStarRate: profile?.fiveStarRate ?? null,
     completedVisits: visitCounts.reduce((a, b) => a + b, 0),
     weeklySchedule: groupSchedule(schedule),
   };

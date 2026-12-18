@@ -124,6 +124,9 @@ export interface ICareRepository {
   listMedicalRecords(patientIds: string[]): Promise<MedicalRecordBrief[]>;
   currentMedications(patientId: string): Promise<PrescribedMedication[]>;
   getAllergies(patientId: string): Promise<string[]>;
+  listSymptomAttachments?(
+    patientId: string,
+  ): Promise<Array<{ appointmentId: string; appointmentDate: string; notes: string | null; images: string[] }>>;
 }
 
 /** Quyền truy cập hồ sơ (cài đặt: PatientAccessService). */

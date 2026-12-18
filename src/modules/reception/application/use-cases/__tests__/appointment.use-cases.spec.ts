@@ -131,6 +131,51 @@ describe('AppointmentUseCases', () => {
       expect(result.isGuest).toBe(false);
     });
 
+    it('should preserve symptomImages when creating an appointment', async () => {
+      mockAppointmentRepository.countAll.mockResolvedValue(0);
+      mockAppointmentRepository.save.mockImplementation(async (d: any) =>
+        new Appointment(
+          'appointment-img-1',
+          d.appointmentCode,
+          d.patientId,
+          d.branchId,
+          d.doctorId,
+          d.roomId,
+          d.serviceId,
+          d.appointmentDate,
+          d.startTime,
+          d.endTime,
+          d.status,
+          d.notes,
+          d.phone,
+          d.isGuest,
+          new Date(),
+          new Date(),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          null,
+          null,
+          null,
+          null,
+          null,
+          d.symptomImages,
+        ),
+      );
+
+      const imgs = ['/uploads/symptoms/s1.jpg', '/uploads/symptoms/s2.png'];
+      const result = await createAppointmentUseCase.execute({
+        ...createDto,
+        symptomImages: imgs,
+      });
+
+      expect(result.symptomImages).toEqual(imgs);
+      expect(mockAppointmentRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ symptomImages: imgs }),
+      );
+    });
+
     it('should dynamically link and set isGuest true if patientId is omitted', async () => {
       const guestDto = { ...createDto, patientId: undefined };
       mockPatientRepository.findAllByPhone.mockResolvedValue([mockPatient]);

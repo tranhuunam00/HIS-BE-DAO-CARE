@@ -286,6 +286,7 @@ describe('website request use cases', () => {
       packageName: pkg.name,
       memberCount: 2,
       quotedAmount: 1100,
+      paymentMethod: null,
       status: 'NEW',
     });
     expect(repo.registrations[0]).toMatchObject({
@@ -294,6 +295,18 @@ describe('website request use cases', () => {
       note: 'gọi chiều',
       userId: 'user-1',
     });
+  });
+
+  it('stores chosen paymentMethod when registering a package', async () => {
+    const pkg = makePackage({ priceAmount: 2000, baseMembers: 1, maxMembers: 4 });
+    repo.packages = [pkg];
+    const receipt = await new CreateRegistrationUseCase(repo).execute(
+      reg(pkg.id, { paymentMethod: 'VNPAY' }),
+      'user-1',
+      NOW,
+    );
+    expect(receipt.paymentMethod).toBe('VNPAY');
+    expect(repo.registrations[0].paymentMethod).toBe('VNPAY');
   });
 
   it('rejects bad phones, missing/inactive packages and too many members', async () => {
@@ -451,5 +464,37 @@ describe('website request use cases', () => {
     await expect(
       update.execute('missing', {}, null, NOW),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('exposes doctor fiveStarRate and stores registration paymentMethod & householdId', async () => {
+    const doc = makeDoctor();
+    repo.staff = [doc];
+    repo.staffProfiles = [
+      {
+        staffId: doc.id,
+        bio: 'Bác sĩ gia đình',
+        languages: ['Tiếng Việt'],
+        expertise: ['Nội tổng quát'],
+        practiceSinceYear: 2015,
+        familyCapacity: 50,
+        fiveStarRate: 98.5,
+        isAcceptingFamilies: true,
+        isListed: true,
+      },
+    ];
+    const [d] = await new ListPublicDoctorsUseCase(repo).execute(NOW);
+    expect(d.fiveStarRate).toBe(98.5);
+
+    const pkg = makePackage();
+    repo.packages = [pkg];
+    await new CreateRegistrationUseCase(repo).execute(
+      reg(pkg.id, { paymentMethod: 'VNPAY', householdId: 'hh-123' }),
+      'user-1',
+      NOW,
+    );
+    expect(repo.registrations[0]).toMatchObject({
+      paymentMethod: 'VNPAY',
+      householdId: 'hh-123',
+    });
   });
 });

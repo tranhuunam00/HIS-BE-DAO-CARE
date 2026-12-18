@@ -60,6 +60,17 @@ export class MembershipRegistrationOrmEntity {
   @Column({ name: 'user_id', type: 'uuid', nullable: true })
   userId: string | null;
 
+  @Column({ name: 'household_id', type: 'uuid', nullable: true })
+  householdId: string | null;
+
+  @Column({
+    name: 'payment_method',
+    type: 'varchar',
+    length: 30,
+    nullable: true,
+  })
+  paymentMethod: string | null;
+
   /** Giá năm tại thời điểm đăng ký (VND), null nếu gói chưa công bố giá */
   @Column({
     name: 'quoted_amount',

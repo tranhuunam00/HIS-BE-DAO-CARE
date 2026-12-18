@@ -25,5 +25,6 @@ export class Appointment {
     public readonly cancelledAt?: Date | null,
     public readonly cancelledBy?: string | null,
     public readonly cancelledByPatient?: boolean | null,
+    public readonly symptomImages: string[] = [],
   ) {}
 }

@@ -45,6 +45,16 @@ export class StaffPublicProfileOrmEntity {
   @Column({ name: 'is_listed', type: 'boolean', default: true })
   isListed: boolean;
 
+  /** Tỷ lệ đánh giá 5 sao (%) hiển thị trên website */
+  @Column({
+    name: 'five_star_rate',
+    type: 'numeric',
+    precision: 5,
+    scale: 2,
+    nullable: true,
+  })
+  fiveStarRate: string | null;
+
   /** Trình độ chuyên khoa: CKI | CKII | BSNT (đã duyệt) */
   @Column({
     name: 'specialty_level',

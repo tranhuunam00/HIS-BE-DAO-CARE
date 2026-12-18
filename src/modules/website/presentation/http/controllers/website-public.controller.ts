@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -6,12 +7,26 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBody,
+  ApiConsumes,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { PUBLIC_THROTTLE } from '../../../../../common/constants/throttle.constants';
 import { StaffAwareThrottlerGuard } from '../../../../../common/guards/keyed-throttler.guards';
+import {
+  MAX_UPLOAD_BYTES,
+  MAX_UPLOAD_MB,
+} from '../../../../medical/presentation/http/controllers/upload.controller';
+import { StorageService } from '../../../../medical/infrastructure/storage/storage.service';
 import { OptionalJwtAuthGuard } from '../../../../auth/presentation/http/guards/optional-jwt-auth.guard';
 import { CurrentUser } from '../../../../auth/presentation/http/decorators/current-user.decorator';
 import type { RequestUser } from '../../../../reception/infrastructure/services/patient-access.service';
@@ -65,6 +80,7 @@ export class WebsitePublicController {
     private readonly getStats: GetWebsiteStatsUseCase,
     private readonly createRegistration: CreateRegistrationUseCase,
     private readonly createSupport: CreateSupportRequestUseCase,
+    private readonly storageService: StorageService,
   ) {}
 
   @Get('packages')
@@ -198,5 +214,36 @@ export class WebsitePublicController {
     @Body() dto: CreateSupportRequestDto,
   ): Promise<SupportReceiptDto> {
     return this.createSupport.execute(dto, user?.sub ?? null);
+  }
+
+  @Post('symptom-uploads')
+  @UseGuards(OptionalJwtAuthGuard, StaffAwareThrottlerGuard)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+    }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary: `Tải ảnh triệu chứng / chỉ số máy đo khi đặt lịch (tối đa ${MAX_UPLOAD_MB}MB)`,
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiResponse({ status: 201, description: '{ url }' })
+  async uploadSymptomImage(@UploadedFile() file: any) {
+    if (!file) {
+      throw new BadRequestException('Vui lòng chọn ảnh để tải lên');
+    }
+    if (!/^image\/(jpeg|jpg|png|webp|heic|heif)$/i.test(file.mimetype || '')) {
+      throw new BadRequestException(
+        'Chỉ hỗ trợ định dạng ảnh (JPG, PNG, WEBP, HEIC)',
+      );
+    }
+    const url = await this.storageService.uploadFile(file, 'symptoms');
+    return { url };
   }
 }

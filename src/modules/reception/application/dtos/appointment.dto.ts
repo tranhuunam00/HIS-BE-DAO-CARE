@@ -1,6 +1,6 @@
 import { PATIENT_GENDER, type PatientGender } from '../../../../common/constants/workflow.constants';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsString, IsUUID, IsDateString, IsIn, MaxLength, Matches } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, IsUUID, IsDateString, IsIn, MaxLength, Matches, IsArray, ArrayMaxSize } from 'class-validator';
 import {
   APPOINTMENT_STATUS,
   type AppointmentStatus,
@@ -56,6 +56,14 @@ export class CreateAppointmentDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @ApiPropertyOptional({ description: 'Danh sách URL ảnh triệu chứng / chỉ số máy đo (tối đa 10 ảnh)', type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(500, { each: true })
+  symptomImages?: string[];
 
   @ApiPropertyOptional({ description: 'Số điện thoại liên hệ' })
   @IsOptional()
@@ -133,6 +141,14 @@ export class UpdateAppointmentDto {
   @IsString()
   notes?: string;
 
+  @ApiPropertyOptional({ description: 'Danh sách URL ảnh triệu chứng / chỉ số máy đo', type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(500, { each: true })
+  symptomImages?: string[];
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -201,6 +217,9 @@ export class AppointmentResponseDto {
 
   @ApiProperty({ required: false })
   notes: string | null;
+
+  @ApiPropertyOptional({ type: [String], description: 'Ảnh triệu chứng / chỉ số máy đo' })
+  symptomImages?: string[];
 
   @ApiProperty({ required: false })
   phone: string | null;

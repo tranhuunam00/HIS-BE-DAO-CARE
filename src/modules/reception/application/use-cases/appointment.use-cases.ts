@@ -65,6 +65,7 @@ export function mapAppointmentToDto(model: Appointment): AppointmentResponseDto 
     endTime: model.endTime,
     status: model.status,
     notes: model.notes,
+    symptomImages: model.symptomImages ?? [],
     phone: model.phone,
     isGuest: model.isGuest,
     cancelReason: model.cancelReason ?? null,
@@ -219,6 +220,7 @@ export class CreateAppointmentUseCase {
       endTime: dto.endTime,
       status: APPOINTMENT_STATUS.BOOKED,
       notes: dto.notes || null,
+      symptomImages: (dto.symptomImages ?? []).map((u) => u.trim()).filter(Boolean),
       phone: dto.phone || null,
       isGuest,
     }));

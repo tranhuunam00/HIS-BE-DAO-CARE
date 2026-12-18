@@ -409,6 +409,10 @@ export class UpsertStaffProfileUseCase {
       isAcceptingFamilies:
         dto.isAcceptingFamilies ?? existing?.isAcceptingFamilies ?? true,
       isListed: dto.isListed ?? existing?.isListed ?? true,
+      fiveStarRate:
+        dto.fiveStarRate !== undefined
+          ? dto.fiveStarRate
+          : (existing?.fiveStarRate ?? null),
     };
     return toStaffProfileDto(await this.repo.saveStaffProfile(profile));
   }

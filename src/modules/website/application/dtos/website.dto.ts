@@ -23,6 +23,7 @@ import {
   CONTENT_KIND,
   MAX_MEMBERS_PER_REGISTRATION,
   PARTNER_TYPE,
+  REGISTRATION_PAYMENT_METHOD,
   REGISTRATION_STATUS,
   SITE_SETTING_KEY,
   SUPPORT_STATUS,
@@ -36,6 +37,7 @@ import type {
 const CONTENT_KINDS = Object.values(CONTENT_KIND);
 const PARTNER_TYPES = Object.values(PARTNER_TYPE);
 const REGIONS = Object.values(BRANCH_REGION);
+const PAYMENT_METHODS = Object.values(REGISTRATION_PAYMENT_METHOD);
 const REGISTRATION_STATUSES = Object.values(REGISTRATION_STATUS);
 const SUPPORT_STATUSES = Object.values(SUPPORT_STATUS);
 const SUPPORT_TOPICS = Object.values(SUPPORT_TOPIC);
@@ -560,6 +562,16 @@ export class CreateRegistrationDto {
   @MaxLength(LIMIT.PHONE)
   phone: string;
 
+  @ApiPropertyOptional({ enum: PAYMENT_METHODS })
+  @IsOptional()
+  @IsIn(PAYMENT_METHODS)
+  paymentMethod?: string;
+
+  @ApiPropertyOptional({ description: 'ID hộ gia đình nếu đăng ký từ app' })
+  @IsOptional()
+  @IsUUID()
+  householdId?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -616,6 +628,8 @@ export class RegistrationResponseDto {
   @ApiProperty() fullName: string;
   @ApiProperty() phone: string;
   @ApiProperty({ nullable: true }) note: string | null;
+  @ApiPropertyOptional({ nullable: true }) paymentMethod?: string | null;
+  @ApiPropertyOptional({ nullable: true }) householdId?: string | null;
   @ApiProperty({ nullable: true }) quotedAmount: number | null;
   @ApiProperty({ enum: REGISTRATION_STATUSES }) status: string;
   @ApiProperty({ nullable: true }) staffNote: string | null;
@@ -629,6 +643,7 @@ export class RegistrationReceiptDto {
   @ApiProperty() packageName: string;
   @ApiProperty() memberCount: number;
   @ApiProperty({ nullable: true }) quotedAmount: number | null;
+  @ApiPropertyOptional({ nullable: true }) paymentMethod?: string | null;
   @ApiProperty({ enum: REGISTRATION_STATUSES }) status: string;
 }
 
@@ -749,6 +764,13 @@ export class UpsertStaffProfileDto {
   @IsBoolean()
   isAcceptingFamilies?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isListed?: boolean;
+
+  @ApiPropertyOptional({ nullable: true, minimum: 0, maximum: 100 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  fiveStarRate?: number | null;
 }
 
 export class StaffProfileResponseDto {
@@ -760,6 +782,7 @@ export class StaffProfileResponseDto {
   @ApiProperty({ nullable: true }) familyCapacity: number | null;
   @ApiProperty() isAcceptingFamilies: boolean;
   @ApiProperty() isListed: boolean;
+  @ApiPropertyOptional({ nullable: true }) fiveStarRate?: number | null;
 }
 
 export class UpsertBranchProfileDto {
@@ -848,6 +871,8 @@ export class PublicDoctorDto {
     description: '% bệnh nhân có từ 2 lượt khám hoàn tất trở lên',
   })
   retentionPercent: number | null;
+  @ApiPropertyOptional({ nullable: true, description: 'Tỷ lệ đánh giá 5 sao (%)' })
+  fiveStarRate: number | null;
   @ApiProperty() completedVisits: number;
   @ApiProperty({ type: [ScheduleDayDto] }) weeklySchedule: ScheduleDayDto[];
 }

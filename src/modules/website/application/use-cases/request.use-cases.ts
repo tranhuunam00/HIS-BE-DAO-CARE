@@ -106,6 +106,8 @@ export class CreateRegistrationUseCase {
         phone,
         note: trimOrNull(dto.note),
         userId,
+        householdId: dto.householdId ?? null,
+        paymentMethod: dto.paymentMethod ?? null,
         quotedAmount: quoteAmount(
           pkg.priceAmount,
           pkg.extraMemberPrice,
