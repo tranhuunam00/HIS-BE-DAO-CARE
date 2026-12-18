@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository } from 'typeorm';
+import { DataSource, In, IsNull, Repository } from 'typeorm';
 import { randomBytes } from 'crypto';
 import {
   CareConversationOrmEntity,
@@ -30,10 +30,13 @@ import { PatientOrmEntity } from '../../../reception/infrastructure/database/pat
 import { UserOrmEntity } from '../../../auth/infrastructure/database/user.entity';
 import { PATIENT_ROLE_NAME } from '../../../auth/domain/constants/auth.constants';
 import { FcmPushService } from '../../infrastructure/services/fcm-push.service';
+import { StaffOrmEntity } from '../../../org/infrastructure/database/staff.entity';
 
 export interface ConversationView extends CareConversationOrmEntity {
   patientName?: string | null;
   patientPhone?: string | null;
+  assignedStaffName?: string | null;
+  assignedStaffAvatar?: string | null;
 }
 
 @Injectable()
@@ -87,45 +90,79 @@ export class RealtimeService {
       .getRepository(PatientOrmEntity)
       .findBy({ id: In([...new Set(rows.map((r) => r.patientId))]) });
     const pMap = new Map(patients.map((p) => [p.id, p]));
+    const staffIds = [...new Set(rows.map((r) => r.assignedStaffId).filter((x): x is string => !!x))];
+    const staff = staffIds.length
+      ? await this.dataSource.getRepository(StaffOrmEntity).find({
+          where: { id: In(staffIds) },
+          select: { id: true, fullName: true, avatarUrl: true },
+        })
+      : [];
+    const sMap = new Map(staff.map((s) => [s.id, s]));
     return rows.map((r) => {
       const p = pMap.get(r.patientId);
+      const s = r.assignedStaffId ? sMap.get(r.assignedStaffId) : null;
       return {
         ...r,
         patientName: p?.fullName ?? null,
         patientPhone: p?.phone ?? null,
+        assignedStaffName: s?.fullName ?? null,
+        assignedStaffAvatar: s?.avatarUrl ?? null,
       };
     });
   }
 
-  async openConversation(user: RequestUser, dto: OpenConversationDto): Promise<CareConversationOrmEntity> {
+  async findUserIdForStaff(staffId: string): Promise<string | null> {
+    const s = await this.dataSource
+      .getRepository(StaffOrmEntity)
+      .findOne({ where: { id: staffId }, select: { id: true, userId: true } });
+    return s?.userId ?? null;
+  }
+
+  /**
+   * Mỗi người bệnh có thể chat riêng với từng người: bác sĩ gia đình, điều dưỡng, hoặc "Điều phối chung"
+   * (assignedStaffId = null, mọi nhân viên trả lời). Nhân viên tự mở chat → hội thoại riêng của chính họ.
+   */
+  async openConversation(
+    user: RequestUser & { staffId?: string | null },
+    dto: OpenConversationDto,
+  ): Promise<CareConversationOrmEntity> {
     await this.patientAccess.assertCanAccessPatient(user, dto.patientId);
-    const inflight = this.openingConvLocks.get(dto.patientId);
+    let staffId: string | null = dto.assignedStaffId ?? null;
+    if (!staffId && !this.isPatient(user) && !dto.shared) {
+      staffId = user.staffId ?? (await this.dataSource.getRepository(StaffOrmEntity).findOneBy({ userId: user.sub }))?.id ?? null;
+    }
+    const lockKey = `${dto.patientId}:${staffId ?? 'shared'}`;
+    const inflight = this.openingConvLocks.get(lockKey);
     if (inflight) return inflight;
 
     const task = (async () => {
       const existing = await this.convRepo.findOne({
-        where: { patientId: dto.patientId, status: 'OPEN' },
+        where: { patientId: dto.patientId, status: 'OPEN', assignedStaffId: staffId ?? IsNull() },
         order: { updatedAt: 'DESC' },
       });
       if (existing) return existing;
 
       const patient = await this.dataSource.getRepository(PatientOrmEntity).findOneBy({ id: dto.patientId });
       if (!patient) throw new NotFoundException('Không tìm thấy hồ sơ bệnh nhân');
+      const staff = staffId
+        ? await this.dataSource.getRepository(StaffOrmEntity).findOneBy({ id: staffId })
+        : null;
+      if (staffId && !staff) throw new NotFoundException('Không tìm thấy bác sĩ / nhân viên nhận tin');
 
       const conv = this.convRepo.create({
         patientId: dto.patientId,
         householdId: dto.householdId ?? null,
         branchId: dto.branchId ?? null,
-        assignedStaffId: dto.assignedStaffId ?? null,
-        title: dto.title?.trim() || `Chăm sóc · ${patient.fullName}`,
+        assignedStaffId: staffId,
+        title: staff ? `${staff.fullName} · ${patient.fullName}` : dto.title?.trim() || `Điều phối · ${patient.fullName}`,
         status: 'OPEN',
       });
       return this.convRepo.save(conv);
     })().finally(() => {
-      this.openingConvLocks.delete(dto.patientId);
+      this.openingConvLocks.delete(lockKey);
     });
 
-    this.openingConvLocks.set(dto.patientId, task);
+    this.openingConvLocks.set(lockKey, task);
     return task;
   }
 

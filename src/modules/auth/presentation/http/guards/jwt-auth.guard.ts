@@ -41,6 +41,7 @@ export class JwtAuthGuard implements CanActivate {
         branchScopeMode: user.branchScopeMode,
         roleName: user.role?.name ?? null,
         staffName: staff?.fullName ?? null,
+        staffId: staff?.id ?? null,
       };
     } catch (error) {
       if (error instanceof UnauthorizedException) {

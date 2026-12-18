@@ -1,5 +1,6 @@
 import {
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -23,9 +24,15 @@ export class OpenConversationDto {
   @IsUUID('4')
   branchId?: string;
 
+  /** Bác sĩ / điều dưỡng nhận tin; bỏ trống = điều phối chung */
   @IsOptional()
-  @IsUUID('4')
+  @IsUUID()
   assignedStaffId?: string;
+
+  /** Nhân viên mở hội thoại điều phối chung thay vì hội thoại riêng của mình */
+  @IsOptional()
+  @IsBoolean()
+  shared?: boolean;
 
   @IsOptional()
   @IsString()

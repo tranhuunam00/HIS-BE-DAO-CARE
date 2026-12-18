@@ -26,6 +26,7 @@ import type { RequestUser } from '../../../reception/infrastructure/services/pat
 
 interface AuthedUser extends RequestUser {
   staffName?: string | null;
+  staffId?: string | null;
   defaultBranchId?: string | null;
 }
 
@@ -82,6 +83,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         roleId: user.roleId,
         roleName: user.role?.name ?? null,
         staffName: staff?.fullName ?? null,
+        staffId: staff?.id ?? null,
         defaultBranchId: user.defaultBranchId ?? null,
       };
       client.data.user = authed;
@@ -213,7 +215,13 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       at: new Date().toISOString(),
     };
     if (message.senderRole === 'PATIENT') {
-      this.server.to('staff:all').emit('notification:new', notif);
+      // Chat gửi riêng cho một bác sĩ/điều dưỡng → chỉ báo người đó; chat chung → mọi nhân viên
+      const targetUserId = conversation.assignedStaffId
+        ? await this.realtimeService.findUserIdForStaff(conversation.assignedStaffId)
+        : null;
+      this.server
+        .to(targetUserId ? `user:${targetUserId}` : 'staff:all')
+        .emit('notification:new', { ...notif, assignedStaffId: conversation.assignedStaffId ?? null });
     } else {
       await this.emitToPatientUsers(conversation.patientId, 'notification:new', notif);
     }
