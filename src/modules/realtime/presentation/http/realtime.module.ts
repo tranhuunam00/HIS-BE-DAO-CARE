@@ -12,6 +12,7 @@ import { FcmPushService } from '../../infrastructure/services/fcm-push.service';
 import { RealtimeService } from '../../application/services/realtime.service';
 import { RealtimeGateway } from '../ws/realtime.gateway';
 import { RealtimeController } from './realtime.controller';
+import { PatientEventsSubscriber } from '../../infrastructure/services/patient-events.subscriber';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { RealtimeController } from './realtime.controller';
     FcmPushService,
     RealtimeService,
     RealtimeGateway,
+    PatientEventsSubscriber,
   ],
   exports: [RealtimeService, RealtimeGateway, FcmPushService],
 })

@@ -16,6 +16,7 @@ import { CurrentUser } from '../../../auth/presentation/http/decorators/current-
 import type { RequestUser } from '../../../reception/infrastructure/services/patient-access.service';
 import { RealtimeService } from '../../application/services/realtime.service';
 import { RealtimeGateway } from '../ws/realtime.gateway';
+import { PATIENT_ROLE_NAME } from '../../../auth/domain/constants/auth.constants';
 import {
   CreateTelehealthSessionDto,
   EndTelehealthSessionDto,
@@ -70,16 +71,7 @@ export class RealtimeController {
     @Body() dto: SendMessageDto,
   ) {
     const result = await this.service.sendMessage(user, id, dto);
-    this.gateway.server?.to(`conv:${id}`).emit('chat:message', result);
-    if (result.message.senderRole === 'PATIENT') {
-      this.gateway.server?.to('staff:all').emit('notification:new', {
-        type: 'CARE_CHAT',
-        title: result.conversation.title,
-        body: result.message.content.slice(0, 120),
-        conversationId: id,
-        patientId: result.conversation.patientId,
-      });
-    }
+    await this.gateway.broadcastChatMessage(result);
     return result.message;
   }
 
@@ -119,12 +111,33 @@ export class RealtimeController {
 
   @Patch('telehealth/sessions/:id/end')
   @ApiOperation({ summary: 'Kết thúc phiên khám từ xa và lưu thời lượng + tóm tắt' })
-  endSession(
-    @CurrentUser() user: RequestUser,
+  async endSession(
+    @CurrentUser() user: RequestUser & { staffName?: string | null },
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: EndTelehealthSessionDto,
   ) {
-    return this.service.endTelehealthSession(user, id, dto);
+    const session = await this.service.endTelehealthSession(user, id, dto);
+    await this.gateway.notifySessionEnded(session, {
+      userId: user.sub,
+      isPatient: user.roleName === PATIENT_ROLE_NAME,
+      name: user.staffName ?? null,
+    });
+    return session;
+  }
+
+  @Get('patients/:patientId/activity')
+  @ApiOperation({ summary: 'Lịch sử thông báo & hoạt động của người bệnh: cuộc gọi, kết quả, lịch khám, tin nhắn' })
+  getPatientActivity(
+    @CurrentUser() user: RequestUser,
+    @Param('patientId', ParseUUIDPipe) patientId: string,
+  ) {
+    return this.service.getPatientActivity(user, patientId);
+  }
+
+  @Get('ice-servers')
+  @ApiOperation({ summary: 'Cấu hình STUN/TURN cho WebRTC (TURN giúp gọi qua 4G/NAT có tiếng & hình)' })
+  getIceServers() {
+    return this.service.getIceServers();
   }
 
   @Post('push-tokens')

@@ -289,10 +289,65 @@ export class RealtimeService {
         take: 30,
       });
     }
-    return this.sessionRepo.find({
+    const rows = await this.sessionRepo.find({
       order: { createdAt: 'DESC' },
       take: 50,
     });
+    return this.withPatientInfo(rows);
+  }
+
+  /** Gắn tên/SĐT người bệnh để màn bác sĩ hiển thị "ai đang gọi" thay vì chỉ mã phòng */
+  private async withPatientInfo<T extends { patientId: string }>(
+    rows: T[],
+  ): Promise<(T & { patientName: string | null; patientPhone: string | null })[]> {
+    if (!rows.length) return [];
+    const patients = await this.dataSource
+      .getRepository(PatientOrmEntity)
+      .find({
+        where: { id: In([...new Set(rows.map((r) => r.patientId))]) },
+        select: { id: true, fullName: true, phone: true },
+      });
+    const pMap = new Map(patients.map((p) => [p.id, p]));
+    return rows.map((r) => ({
+      ...r,
+      patientName: pMap.get(r.patientId)?.fullName ?? null,
+      patientPhone: pMap.get(r.patientId)?.phone ?? null,
+    }));
+  }
+
+  /** Phiên đang mở gần đây (dùng để báo lại cuộc gọi đang chờ khi bác sĩ vừa mở trang / kết nối lại) */
+  async listOpenSessionsSince(minutes: number) {
+    const since = new Date(Date.now() - minutes * 60_000);
+    const rows = await this.sessionRepo
+      .createQueryBuilder('s')
+      .where('s.status IN (:...st)', { st: ['WAITING', 'ACTIVE'] })
+      .andWhere('s.created_at >= :since', { since })
+      .orderBy('s.created_at', 'DESC')
+      .take(20)
+      .getMany();
+    return this.withPatientInfo(rows);
+  }
+
+  /**
+   * ICE servers cho WebRTC. Chỉ có STUN thì gọi qua 4G/NAT đối xứng thường không có tiếng/hình,
+   * nên cấu hình TURN qua env: TURN_URLS (phân tách dấu phẩy), TURN_USERNAME, TURN_CREDENTIAL.
+   */
+  getIceServers() {
+    const servers: { urls: string | string[]; username?: string; credential?: string }[] = [
+      { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+    ];
+    const turnUrls = (process.env.TURN_URLS || '')
+      .split(',')
+      .map((u) => u.trim())
+      .filter(Boolean);
+    if (turnUrls.length) {
+      servers.push({
+        urls: turnUrls,
+        username: process.env.TURN_USERNAME || undefined,
+        credential: process.env.TURN_CREDENTIAL || undefined,
+      });
+    }
+    return { iceServers: servers, hasTurn: turnUrls.length > 0 };
   }
 
   async markSessionActive(roomCode: string): Promise<TelehealthSessionOrmEntity | null> {
@@ -407,7 +462,149 @@ export class RealtimeService {
     };
   }
 
-  private async findUserIdsForPatient(patientId: string): Promise<string[]> {
+  /**
+   * Lịch sử hoạt động của một người bệnh để họ xem lại trên web/app:
+   * cuộc gọi khám từ xa, kết quả đã trả, lịch khám (đặt/đổi/hủy), tin nhắn bác sĩ.
+   * Ghép từ dữ liệu sẵn có (không cần bảng mới), mới nhất lên trước.
+   */
+  async getPatientActivity(user: RequestUser, patientId: string, limit = 80) {
+    await this.patientAccess.assertCanAccessPatient(user, patientId);
+    const t = (name: string) => {
+      const md = this.dataSource.entityMetadatas.find((m) => m.tableName === name);
+      return md ? md.tablePath.split('.').map((x) => `"${x}"`).join('.') : `"${name}"`;
+    };
+    const q = (sql: string, params: unknown[]) => this.dataSource.query(sql, params);
+    const [calls, results, appts, chats] = await Promise.all([
+      q(
+        `SELECT id, room_code, status, created_at, started_at, ended_at, duration_seconds, call_summary
+           FROM ${t('telehealth_sessions')} WHERE patient_id = $1 ORDER BY created_at DESC LIMIT 30`,
+        [patientId],
+      ),
+      q(
+        `SELECT oi.id, oi.updated_at, oi.result_notes, s.name AS service_name, o.visit_id
+           FROM ${t('order_items')} oi
+           JOIN ${t('orders')} o ON o.id = oi.order_id
+           LEFT JOIN ${t('services')} s ON s.id = oi.service_id
+          WHERE o.patient_id = $1 AND oi.result_status = 'COMPLETED'
+          ORDER BY oi.updated_at DESC LIMIT 30`,
+        [patientId],
+      ),
+      q(
+        `SELECT a.id, a.appointment_date, a.start_time, a.status, a.created_at, a.updated_at,
+                a.cancel_reason, a.cancelled_at, a.cancelled_by_patient, a.notes,
+                st.full_name AS doctor_name, b.name AS branch_name
+           FROM ${t('appointments')} a
+           LEFT JOIN ${t('staff')} st ON st.id = a.doctor_id
+           LEFT JOIN ${t('branches')} b ON b.id = a.branch_id
+          WHERE a.patient_id = $1 ORDER BY a.updated_at DESC LIMIT 30`,
+        [patientId],
+      ),
+      q(
+        `SELECT m.id, m.content, m.sender_name, m.created_at, m.conversation_id, m.read_at
+           FROM ${t('care_messages')} m
+           JOIN ${t('care_conversations')} c ON c.id = m.conversation_id
+          WHERE c.patient_id = $1 AND m.sender_role <> 'PATIENT'
+          ORDER BY m.created_at DESC LIMIT 30`,
+        [patientId],
+      ),
+    ]);
+    const dd = (d: unknown) => {
+      if (!d) return '';
+      // Cột kiểu date về dạng Date lúc 0h giờ máy chủ: đọc theo giờ địa phương, không qua UTC (lệch 1 ngày)
+      if (d instanceof Date) {
+        const p2 = (n: number) => String(n).padStart(2, '0');
+        return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`;
+      }
+      const [y, m, day] = String(d).slice(0, 10).split('-');
+      return `${day}/${m}/${y}`;
+    };
+    const mmss = (sec: number | null) =>
+      sec == null ? '' : `${Math.floor(sec / 60)} phút ${String(sec % 60).padStart(2, '0')} giây`;
+    const items: {
+      id: string;
+      kind: 'CALL' | 'RESULT' | 'APPOINTMENT' | 'CHAT';
+      title: string;
+      body: string;
+      at: string;
+      status?: string;
+      ref?: Record<string, unknown>;
+    }[] = [];
+    for (const c of calls) {
+      const missed = c.status === 'ENDED' && (!c.duration_seconds || c.duration_seconds < 5);
+      items.push({
+        id: `call-${c.id}`,
+        kind: 'CALL',
+        title: c.status !== 'ENDED' ? 'Cuộc gọi khám từ xa đang mở' : missed ? 'Cuộc gọi khám từ xa không kết nối' : 'Khám từ xa với bác sĩ',
+        body: [c.duration_seconds ? `Thời lượng ${mmss(c.duration_seconds)}` : '', c.call_summary || '']
+          .filter(Boolean)
+          .join(' · '),
+        at: new Date(c.ended_at || c.created_at).toISOString(),
+        status: missed ? 'MISSED' : c.status,
+        ref: { sessionId: c.id, roomCode: c.room_code },
+      });
+    }
+    for (const r of results) {
+      items.push({
+        id: `result-${r.id}`,
+        kind: 'RESULT',
+        title: `Có kết quả: ${r.service_name || 'Dịch vụ'}`,
+        body: r.result_notes ? String(r.result_notes).slice(0, 160) : 'Xem chi tiết trong hồ sơ khám',
+        at: new Date(r.updated_at).toISOString(),
+        ref: { visitId: r.visit_id },
+      });
+    }
+    for (const a of appts) {
+      const when = `${String(a.start_time || '').slice(0, 5)} ngày ${dd(a.appointment_date)}`;
+      const where = [a.doctor_name, a.branch_name].filter(Boolean).join(' · ');
+      const cancelled = a.status === 'CANCELLED';
+      items.push({
+        id: `appt-${a.id}`,
+        kind: 'APPOINTMENT',
+        title: cancelled
+          ? `Lịch khám ${when} đã hủy${a.cancelled_by_patient ? ' (bạn hủy)' : ''}`
+          : a.status === 'CHECKED_IN'
+            ? `Đã đến khám ${when}`
+            : a.status === 'CONFIRMED'
+              ? `Lịch khám ${when} đã xác nhận`
+              : `Đã đặt lịch khám ${when}`,
+        body: cancelled && a.cancel_reason ? `Lý do: ${a.cancel_reason}` : where,
+        at: new Date(a.cancelled_at || a.updated_at || a.created_at).toISOString(),
+        status: a.status,
+        ref: { appointmentId: a.id },
+      });
+    }
+    for (const m of chats) {
+      items.push({
+        id: `chat-${m.id}`,
+        kind: 'CHAT',
+        title: `Tin nhắn từ ${m.sender_name}`,
+        body: String(m.content || '').slice(0, 160),
+        at: new Date(m.created_at).toISOString(),
+        status: m.read_at ? 'READ' : 'UNREAD',
+        ref: { conversationId: m.conversation_id },
+      });
+    }
+    items.sort((x, y) => (x.at < y.at ? 1 : -1));
+    return items.slice(0, limit);
+  }
+
+  /** Push FCM tới app người bệnh (khi máy chủ đã cấu hình Firebase); lỗi push không làm hỏng nghiệp vụ */
+  async pushToPatient(
+    patientId: string,
+    payload: { title: string; body: string; data?: Record<string, string> },
+  ): Promise<void> {
+    try {
+      const userIds = await this.findUserIdsForPatient(patientId);
+      if (!userIds.length) return;
+      const tokens = await this.tokenRepo.find({ where: { userId: In(userIds), isActive: true } });
+      if (!tokens.length) return;
+      await this.fcmPush.sendToTokens(tokens.map((t) => t.token), payload);
+    } catch {
+      /* bỏ qua lỗi push */
+    }
+  }
+
+  async findUserIdsForPatient(patientId: string): Promise<string[]> {
     const patient = await this.dataSource.getRepository(PatientOrmEntity).findOneBy({ id: patientId });
     if (!patient) return [];
     const qb = this.dataSource
