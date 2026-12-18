@@ -14,6 +14,7 @@ import { DataSource } from 'typeorm';
 import type { Server, Socket } from 'socket.io';
 import { UserOrmEntity } from '../../../auth/infrastructure/database/user.entity';
 import { StaffOrmEntity } from '../../../org/infrastructure/database/staff.entity';
+import { PatientOrmEntity } from '../../../reception/infrastructure/database/patient.entity';
 import { PATIENT_ROLE_NAME } from '../../../auth/domain/constants/auth.constants';
 import { RealtimeService } from '../../application/services/realtime.service';
 import type { RequestUser } from '../../../reception/infrastructure/services/patient-access.service';
@@ -100,11 +101,16 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
   handleDisconnect(client: Socket): void {
     const rooms = [...client.rooms].filter((r) => r.startsWith('call:'));
+    const isPatient = client.data?.user?.roleName === PATIENT_ROLE_NAME;
     for (const room of rooms) {
+      const roomCode = room.slice(5);
       client.to(room).emit('rtc:peer-left', {
-        roomCode: room.slice(5),
+        roomCode,
         socketId: client.id,
       });
+      if (isPatient) {
+        this.server.to('staff:all').emit('telehealth:ended', { roomCode });
+      }
     }
   }
 
@@ -189,12 +195,23 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       displayName: user.staffName || (user.roleName === PATIENT_ROLE_NAME ? 'Người bệnh' : 'Bác sĩ'),
     });
     if (user.roleName === PATIENT_ROLE_NAME) {
+      const patient = await this.dataSource
+        .getRepository(PatientOrmEntity)
+        .findOne({ where: { id: session.patientId }, select: { id: true, fullName: true, phone: true } });
       this.server.to('staff:all').emit('notification:new', {
         type: 'TELEHEALTH_WAITING',
-        title: 'Người bệnh đang chờ khám từ xa',
+        title: patient?.fullName ? `${patient.fullName} đang gọi khám từ xa` : 'Người bệnh đang chờ khám từ xa',
         body: `Phòng ${body.roomCode}`,
+        sessionId: session.id,
         roomCode: body.roomCode,
         patientId: session.patientId,
+        patientName: patient?.fullName ?? 'Người bệnh',
+        patientPhone: patient?.phone ?? null,
+      });
+    } else {
+      this.server.to('staff:all').emit('telehealth:answered', {
+        roomCode: body.roomCode,
+        answeredBy: user.staffName || 'Bác sĩ',
       });
     }
     return { roomCode: body.roomCode, peersInRoom: existingPeers };
@@ -212,6 +229,9 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       roomCode: body.roomCode,
       socketId: client.id,
     });
+    if (client.data?.user?.roleName === PATIENT_ROLE_NAME) {
+      this.server.to('staff:all').emit('telehealth:ended', { roomCode: body.roomCode });
+    }
     return { ok: true };
   }
 
