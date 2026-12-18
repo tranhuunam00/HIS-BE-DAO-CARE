@@ -179,4 +179,24 @@ describe('RealtimeService', () => {
       expect(turn).toEqual({ urls: ['turn:turn.example.com:3478', 'turns:turn.example.com:5349'], username: 'u', credential: 'p' });
     });
   });
+
+  it('tin nhắn kèm tệp: chỉ giữ link http(s), tối đa 5 tệp, kind lạ về TEXT', async () => {
+    const { service } = setup();
+    const res = await service.sendMessage(PATIENT, 'conv-1', {
+      content: '📎 ket-qua-xn.pdf',
+      kind: 'FILE',
+      attachments: [
+        'https://cdn.example.com/his-dao-care/a.pdf',
+        'javascript:alert(1)',
+        'http://x/1.png', 'http://x/2.png', 'http://x/3.png', 'http://x/4.png', 'http://x/5.png',
+      ],
+    });
+    expect(res.message.kind).toBe('FILE');
+    expect(res.message.attachments).toEqual([
+      'https://cdn.example.com/his-dao-care/a.pdf',
+      'http://x/1.png', 'http://x/2.png', 'http://x/3.png', 'http://x/4.png',
+    ]);
+    const odd = await service.sendMessage(PATIENT, 'conv-1', { content: 'hi', kind: 'HACK' as any });
+    expect(odd.message.kind).toBe('TEXT');
+  });
 });

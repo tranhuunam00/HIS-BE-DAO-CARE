@@ -278,12 +278,12 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     body: {
       conversationId: string;
       content: string;
-      kind?: 'TEXT' | 'IMAGE' | 'CALL_LOG';
+      kind?: 'TEXT' | 'IMAGE' | 'FILE' | 'CALL_LOG';
       attachments?: string[];
     },
   ) {
     const user = await this.getUser(client);
-    if (!body?.conversationId || !body?.content?.trim()) {
+    if (!body?.conversationId || typeof body.content !== 'string' || !body.content.trim()) {
       throw new WsException('Nội dung tin nhắn không hợp lệ');
     }
     const { message, conversation } = await this.realtimeService.sendMessage(
@@ -308,12 +308,17 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     if (!body?.roomCode) throw new WsException('Thiếu mã phòng khám từ xa');
     const session = await this.realtimeService.assertCanAccessRoom(user, body.roomCode);
     await this.realtimeService.markSessionActive(body.roomCode);
+    if (user.roleName !== PATIENT_ROLE_NAME) {
+      await this.realtimeService.assignSessionDoctor(body.roomCode, user.staffId);
+    }
     const roomName = `call:${body.roomCode}`;
     const peerSockets = (await this.server.in(roomName).fetchSockets()).filter((s) => s.id !== client.id);
     const existingPeers = peerSockets.length;
     // Tên người đang ở trong phòng (app người bệnh hiển thị đúng bác sĩ đang khám)
     const peers = peerSockets.map((s) => ({
       roleName: s.data?.user?.roleName ?? null,
+      // App người bệnh mở đúng hội thoại riêng với bác sĩ đang gọi (chat + gửi tệp trong cuộc gọi)
+      staffId: s.data?.user?.staffId ?? null,
       displayName: s.data?.user?.staffName || (s.data?.user?.roleName === PATIENT_ROLE_NAME ? 'Người bệnh' : 'Bác sĩ'),
     }));
     await client.join(roomName);
@@ -321,6 +326,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       roomCode: body.roomCode,
       socketId: client.id,
       roleName: user.roleName,
+      staffId: user.staffId ?? null,
       displayName: user.staffName || (user.roleName === PATIENT_ROLE_NAME ? 'Người bệnh' : 'Bác sĩ'),
     });
     const patient = await this.dataSource
@@ -348,6 +354,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
           patientId: session.patientId,
           patientName: patient?.fullName ?? null,
           doctorName: user.staffName || 'Bác sĩ',
+          doctorStaffId: user.staffId ?? null,
           at: new Date().toISOString(),
         });
         // App đang đóng / chạy nền: đẩy push để người bệnh biết bác sĩ đang gọi

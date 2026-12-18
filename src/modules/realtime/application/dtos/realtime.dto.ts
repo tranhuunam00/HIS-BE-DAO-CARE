@@ -1,4 +1,5 @@
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -47,12 +48,15 @@ export class SendMessageDto {
   content: string;
 
   @IsOptional()
-  @IsIn(['TEXT', 'IMAGE', 'CALL_LOG'])
-  kind?: 'TEXT' | 'IMAGE' | 'CALL_LOG';
+  @IsIn(['TEXT', 'IMAGE', 'FILE', 'CALL_LOG'])
+  kind?: 'TEXT' | 'IMAGE' | 'FILE' | 'CALL_LOG';
 
+  /** URL tệp đã tải lên qua POST /upload (ảnh, PDF, kết quả XN...) */
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(5)
   @IsString({ each: true })
+  @MaxLength(1000, { each: true })
   attachments?: string[];
 }
 

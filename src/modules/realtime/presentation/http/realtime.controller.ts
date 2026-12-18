@@ -109,6 +109,12 @@ export class RealtimeController {
     return this.service.getOrOpenPatientSession(user, patientId);
   }
 
+  @Get('telehealth/sessions/:id/transcript')
+  @ApiOperation({ summary: 'Lịch sử một cuộc gọi: tin nhắn & tệp trao đổi trong lúc gọi' })
+  getSessionTranscript(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.getSessionTranscript(user, id);
+  }
+
   @Patch('telehealth/sessions/:id/end')
   @ApiOperation({ summary: 'Kết thúc phiên khám từ xa và lưu thời lượng + tóm tắt' })
   async endSession(

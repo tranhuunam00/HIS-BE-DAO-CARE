@@ -166,6 +166,14 @@ export class RealtimeService {
     return task;
   }
 
+  /** Chỉ nhận link http(s), tối đa 5 tệp (đường WebSocket không qua ValidationPipe) */
+  sanitizeAttachments(list?: unknown): string[] {
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((u): u is string => typeof u === 'string' && u.length <= 1000 && /^https?:\/\/\S+$/i.test(u))
+      .slice(0, 5);
+  }
+
   async assertCanAccessConversation(user: RequestUser, conversationId: string): Promise<CareConversationOrmEntity> {
     const conv = await this.convRepo.findOneBy({ id: conversationId });
     if (!conv) throw new NotFoundException('Không tìm thấy cuộc trò chuyện');
@@ -198,9 +206,9 @@ export class RealtimeService {
         senderUserId: user.sub,
         senderRole: senderIsPatient ? 'PATIENT' : 'STAFF',
         senderName,
-        kind: dto.kind ?? 'TEXT',
-        content: dto.content.trim(),
-        attachments: dto.attachments ?? [],
+        kind: ['TEXT', 'IMAGE', 'FILE', 'CALL_LOG'].includes(dto.kind as string) ? (dto.kind as string) : 'TEXT',
+        content: dto.content.trim().slice(0, 4000),
+        attachments: this.sanitizeAttachments(dto.attachments),
       }),
     );
 
@@ -320,17 +328,97 @@ export class RealtimeService {
     if (this.isPatient(user)) {
       const owned = await this.patientAccess.getOwnedPatientIds(user);
       if (!owned.length) return [];
-      return this.sessionRepo.find({
+      const own = await this.sessionRepo.find({
         where: { patientId: In(owned) },
         order: { createdAt: 'DESC' },
         take: 30,
       });
+      return this.withChatCounts(own);
     }
     const rows = await this.sessionRepo.find({
       order: { createdAt: 'DESC' },
       take: 50,
     });
-    return this.withPatientInfo(rows);
+    return this.withChatCounts(await this.withPatientInfo(rows));
+  }
+
+  private tableRef(name: string): string {
+    const md = this.dataSource.entityMetadatas.find((m) => m.tableName === name);
+    return md ? md.tablePath.split('.').map((x) => `"${x}"`).join('.') : `"${name}"`;
+  }
+
+  /**
+   * Tin nhắn "trong cuộc gọi": mọi tin của các hội thoại thuộc người bệnh, gửi trong khoảng
+   * từ lúc mở phòng tới lúc kết thúc (+30 giây để kịp gửi nốt tệp/tóm tắt).
+   */
+  private callWindowSql(s: string, m: string): string {
+    return `${m}.created_at >= COALESCE(${s}.started_at, ${s}.created_at) - INTERVAL '5 seconds'
+        AND ${m}.created_at <= COALESCE(${s}.ended_at, NOW()) + INTERVAL '30 seconds'`;
+  }
+
+  /** Số tin nhắn & tệp đã gửi trong từng cuộc gọi (hiện ở lịch sử Phòng Video / app) */
+  private async withChatCounts<T extends { id: string }>(
+    rows: T[],
+  ): Promise<(T & { messageCount: number; fileCount: number })[]> {
+    if (!rows.length) return [];
+    const counts: { id: string; messages: string; files: string }[] = await this.dataSource.query(
+      `SELECT s.id, COUNT(m.id) AS messages, COALESCE(SUM(jsonb_array_length(m.attachments)), 0) AS files
+         FROM ${this.tableRef('telehealth_sessions')} s
+         JOIN ${this.tableRef('care_conversations')} c ON c.patient_id = s.patient_id
+         JOIN ${this.tableRef('care_messages')} m ON m.conversation_id = c.id AND ${this.callWindowSql('s', 'm')}
+        WHERE s.id = ANY($1::uuid[])
+        GROUP BY s.id`,
+      [rows.map((r) => r.id)],
+    );
+    const map = new Map(counts.map((c) => [c.id, c]));
+    return rows.map((r) => ({
+      ...r,
+      messageCount: Number(map.get(r.id)?.messages ?? 0),
+      fileCount: Number(map.get(r.id)?.files ?? 0),
+    }));
+  }
+
+  /** Lịch sử một cuộc gọi: thông tin phiên + tin nhắn/tệp trao đổi trong lúc gọi */
+  async getSessionTranscript(user: RequestUser, sessionId: string) {
+    const session = await this.sessionRepo.findOneBy({ id: sessionId });
+    if (!session) throw new NotFoundException('Không tìm thấy cuộc gọi');
+    await this.patientAccess.assertCanAccessPatient(user, session.patientId);
+    const rows: Record<string, unknown>[] = await this.dataSource.query(
+      `SELECT m.id, m.conversation_id, m.sender_role, m.sender_name, m.kind, m.content, m.attachments, m.created_at
+         FROM ${this.tableRef('care_messages')} m
+         JOIN ${this.tableRef('care_conversations')} c ON c.id = m.conversation_id
+         JOIN ${this.tableRef('telehealth_sessions')} s ON s.id = $1
+        WHERE c.patient_id = s.patient_id AND ${this.callWindowSql('s', 'm')}
+        ORDER BY m.created_at ASC
+        LIMIT 300`,
+      [sessionId],
+    );
+    const messages = rows.map((r) => ({
+      id: r.id,
+      conversationId: r.conversation_id,
+      senderRole: r.sender_role,
+      senderName: r.sender_name,
+      kind: r.kind,
+      content: r.content,
+      attachments: Array.isArray(r.attachments) ? r.attachments : [],
+      createdAt: r.created_at,
+    }));
+    const doctor = session.doctorId
+      ? await this.dataSource.getRepository(StaffOrmEntity).findOne({ where: { id: session.doctorId }, select: { id: true, fullName: true } })
+      : null;
+    const [withInfo] = await this.withPatientInfo([session]);
+    return { session: { ...withInfo, doctorName: doctor?.fullName ?? null }, messages };
+  }
+
+  /** Bác sĩ đầu tiên vào phòng được ghi nhận là người khám (hiện ở lịch sử cuộc gọi) */
+  async assignSessionDoctor(roomCode: string, staffId: string | null | undefined): Promise<void> {
+    if (!staffId) return;
+    await this.sessionRepo
+      .createQueryBuilder()
+      .update()
+      .set({ doctorId: staffId })
+      .where('room_code = :roomCode AND doctor_id IS NULL', { roomCode })
+      .execute();
   }
 
   /** Gắn tên/SĐT người bệnh để màn bác sĩ hiển thị "ai đang gọi" thay vì chỉ mã phòng */
@@ -579,18 +667,25 @@ export class RealtimeService {
       status?: string;
       ref?: Record<string, unknown>;
     }[] = [];
+    const callCounts = new Map(
+      (await this.withChatCounts(calls.map((c: { id: string }) => ({ id: c.id })))).map((x) => [x.id, x]),
+    );
     for (const c of calls) {
+      const cc = callCounts.get(c.id);
+      const chatNote = cc && (cc.messageCount || cc.fileCount)
+        ? `${cc.messageCount} tin nhắn${cc.fileCount ? `, ${cc.fileCount} tệp` : ''}`
+        : '';
       const missed = c.status === 'ENDED' && (!c.duration_seconds || c.duration_seconds < 5);
       items.push({
         id: `call-${c.id}`,
         kind: 'CALL',
         title: c.status !== 'ENDED' ? 'Cuộc gọi khám từ xa đang mở' : missed ? 'Cuộc gọi khám từ xa không kết nối' : 'Khám từ xa với bác sĩ',
-        body: [c.duration_seconds ? `Thời lượng ${mmss(c.duration_seconds)}` : '', c.call_summary || '']
+        body: [c.duration_seconds ? `Thời lượng ${mmss(c.duration_seconds)}` : '', chatNote, c.call_summary || '']
           .filter(Boolean)
           .join(' · '),
         at: new Date(c.ended_at || c.created_at).toISOString(),
         status: missed ? 'MISSED' : c.status,
-        ref: { sessionId: c.id, roomCode: c.room_code },
+        ref: { sessionId: c.id, roomCode: c.room_code, messageCount: cc?.messageCount ?? 0, fileCount: cc?.fileCount ?? 0 },
       });
     }
     for (const r of results) {
