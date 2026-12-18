@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   CareConversationOrmEntity,
   CareMessageOrmEntity,
+  ConsultationRatingOrmEntity,
   PushTokenOrmEntity,
   TelehealthSessionOrmEntity,
 } from '../../infrastructure/database/realtime.entities';
@@ -19,6 +20,7 @@ import { RealtimeController } from './realtime.controller';
       CareMessageOrmEntity,
       TelehealthSessionOrmEntity,
       PushTokenOrmEntity,
+      ConsultationRatingOrmEntity,
     ]),
   ],
   controllers: [RealtimeController],

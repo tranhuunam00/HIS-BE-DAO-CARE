@@ -154,3 +154,37 @@ export class PushTokenOrmEntity {
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 }
+
+@Entity({ name: 'consultation_ratings', schema: 'his' })
+@Index('IDX_consultation_ratings_doctor', ['doctorId', 'createdAt'])
+export class ConsultationRatingOrmEntity {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ name: 'patient_id', type: 'uuid' })
+  patientId: string;
+
+  @Column({ name: 'doctor_id', type: 'uuid', nullable: true })
+  doctorId: string | null;
+
+  @Column({ name: 'appointment_id', type: 'uuid', nullable: true })
+  appointmentId: string | null;
+
+  @Column({ name: 'telehealth_session_id', type: 'uuid', nullable: true })
+  telehealthSessionId: string | null;
+
+  @Column({ type: 'integer' })
+  rating: number;
+
+  @Column({ type: 'jsonb', default: () => "'[]'" })
+  tags: string[];
+
+  @Column({ type: 'text', nullable: true })
+  comment: string | null;
+
+  @Column({ name: 'created_by', type: 'uuid' })
+  createdBy: string;
+
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt: Date;
+}

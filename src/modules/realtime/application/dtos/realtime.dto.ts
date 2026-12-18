@@ -1,10 +1,13 @@
 import {
   IsArray,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 
@@ -74,4 +77,36 @@ export class RegisterPushTokenDto {
   @MinLength(8)
   @MaxLength(2000)
   token: string;
+}
+
+export class SubmitConsultationRatingDto {
+  @IsUUID('4')
+  patientId: string;
+
+  @IsOptional()
+  @IsUUID('4')
+  doctorId?: string;
+
+  @IsOptional()
+  @IsUUID('4')
+  appointmentId?: string;
+
+  @IsOptional()
+  @IsUUID('4')
+  telehealthSessionId?: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  rating: number;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  tags?: string[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  comment?: string;
 }

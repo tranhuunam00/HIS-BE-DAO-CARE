@@ -307,6 +307,12 @@ export class ManagedUserResponseDto {
   @ApiProperty({ nullable: true })
   lockReason: string | null;
 
+  @ApiProperty({ default: false })
+  twoFactorEnabled?: boolean;
+
+  @ApiProperty({ nullable: true })
+  twoFactorVerifiedAt?: Date | null;
+
   @ApiProperty()
   createdAt: Date;
 

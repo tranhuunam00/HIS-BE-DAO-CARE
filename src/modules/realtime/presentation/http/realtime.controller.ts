@@ -22,6 +22,7 @@ import {
   OpenConversationDto,
   RegisterPushTokenDto,
   SendMessageDto,
+  SubmitConsultationRatingDto,
 } from '../../application/dtos/realtime.dto';
 
 @ApiTags('Realtime - Chat, Video WebRTC & Push')
@@ -139,5 +140,20 @@ export class RealtimeController {
   @ApiOperation({ summary: 'Kiểm tra trạng thái cấu hình Firebase Cloud Messaging trên server' })
   getPushStatus() {
     return this.service.getPushStatus();
+  }
+
+  @Post('ratings')
+  @ApiOperation({ summary: 'Gửi đánh giá 5 sao sau buổi khám / tư vấn từ xa' })
+  submitRating(
+    @CurrentUser() user: RequestUser,
+    @Body() dto: SubmitConsultationRatingDto,
+  ) {
+    return this.service.submitRating(user, dto);
+  }
+
+  @Get('ratings/summary')
+  @ApiOperation({ summary: 'Tổng hợp điểm hài lòng người bệnh (1-5 sao) theo bác sĩ hoặc toàn hệ thống' })
+  getRatingSummary(@Query('doctorId') doctorId?: string) {
+    return this.service.getRatingSummary(doctorId);
   }
 }

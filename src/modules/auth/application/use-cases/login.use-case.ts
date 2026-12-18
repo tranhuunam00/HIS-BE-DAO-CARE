@@ -3,6 +3,8 @@ import { JwtService } from '@nestjs/jwt';
 import { DataSource } from 'typeorm';
 import { IUserRepositoryToken } from '../../domain/repositories/user.repository.interface';
 import { StaffOrmEntity } from '../../../org/infrastructure/database/staff.entity';
+import { UserOrmEntity } from '../../infrastructure/database/user.entity';
+import { verifyTotpToken } from '../services/totp.service';
 import type { IUserRepository } from '../../domain/repositories/user.repository.interface';
 import { LoginDto } from '../dtos/login.dto';
 import { TokenResponseDto } from '../dtos/token-response.dto';
@@ -48,6 +50,26 @@ export class LoginUseCase {
     // Nhân viên chỉ đăng nhập bằng tên đăng nhập (báo sau khi đúng mật khẩu để không lộ email nhân viên)
     if (isEmailIdentity(dto.email) && (await isStaffAccount(this.dataSource.manager, user.roleId))) {
       throw new UnauthorizedException(STAFF_EMAIL_LOGIN_DISABLED_MESSAGE);
+    }
+
+    // Kiểm tra xác thực 2 lớp (TOTP) nếu tài khoản đã kích hoạt
+    const authUserRow = await this.dataSource.getRepository(UserOrmEntity).findOneBy({ id: user.id });
+    if (authUserRow?.twoFactorEnabled && authUserRow.twoFactorSecret) {
+      if (!dto.totpCode?.trim()) {
+        throw new UnauthorizedException({
+          message: 'Tài khoản đang bật xác thực 2 lớp (2FA). Vui lòng nhập mã 6 số từ ứng dụng Authenticator.',
+          requiresTwoFactor: true,
+        });
+      }
+      if (!verifyTotpToken(authUserRow.twoFactorSecret, dto.totpCode)) {
+        throw new UnauthorizedException({
+          message: 'Mã xác thực 2FA không chính xác hoặc đã hết hiệu lực.',
+          requiresTwoFactor: true,
+        });
+      }
+      await this.dataSource.getRepository(UserOrmEntity).update(user.id, {
+        twoFactorVerifiedAt: new Date(),
+      });
     }
 
     const activeBranchId = user.defaultBranchId ?? user.branchScopeIds[0] ?? null;

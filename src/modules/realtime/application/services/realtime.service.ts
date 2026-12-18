@@ -10,6 +10,7 @@ import { randomBytes } from 'crypto';
 import {
   CareConversationOrmEntity,
   CareMessageOrmEntity,
+  ConsultationRatingOrmEntity,
   PushTokenOrmEntity,
   TelehealthSessionOrmEntity,
 } from '../../infrastructure/database/realtime.entities';
@@ -19,6 +20,7 @@ import {
   OpenConversationDto,
   RegisterPushTokenDto,
   SendMessageDto,
+  SubmitConsultationRatingDto,
 } from '../dtos/realtime.dto';
 import {
   PatientAccessService,
@@ -347,6 +349,62 @@ export class RealtimeService {
 
   getPushStatus() {
     return this.fcmPush.getStatus();
+  }
+
+  async submitRating(
+    user: RequestUser,
+    dto: SubmitConsultationRatingDto,
+  ): Promise<ConsultationRatingOrmEntity> {
+    await this.patientAccess.assertCanAccessPatient(user, dto.patientId);
+    const repo = this.dataSource.getRepository(ConsultationRatingOrmEntity);
+    if (dto.telehealthSessionId) {
+      const existing = await repo.findOneBy({ telehealthSessionId: dto.telehealthSessionId });
+      if (existing) {
+        existing.rating = dto.rating;
+        existing.tags = dto.tags ?? [];
+        existing.comment = dto.comment?.trim() || null;
+        return repo.save(existing);
+      }
+    }
+    if (dto.appointmentId) {
+      const existing = await repo.findOneBy({ appointmentId: dto.appointmentId });
+      if (existing) {
+        existing.rating = dto.rating;
+        existing.tags = dto.tags ?? [];
+        existing.comment = dto.comment?.trim() || null;
+        return repo.save(existing);
+      }
+    }
+    return repo.save(
+      repo.create({
+        patientId: dto.patientId,
+        doctorId: dto.doctorId ?? null,
+        appointmentId: dto.appointmentId ?? null,
+        telehealthSessionId: dto.telehealthSessionId ?? null,
+        rating: dto.rating,
+        tags: dto.tags ?? [],
+        comment: dto.comment?.trim() || null,
+        createdBy: user.sub,
+      }),
+    );
+  }
+
+  async getRatingSummary(doctorId?: string) {
+    const repo = this.dataSource.getRepository(ConsultationRatingOrmEntity);
+    const qb = repo.createQueryBuilder('r').orderBy('r.created_at', 'DESC');
+    if (doctorId) qb.where('r.doctor_id = :doctorId', { doctorId });
+    const rows = await qb.take(100).getMany();
+    const total = rows.length;
+    const avgRating = total
+      ? Math.round((rows.reduce((sum, r) => sum + Number(r.rating || 0), 0) / total) * 10) / 10
+      : 0;
+    const fiveStarCount = rows.filter((r) => r.rating === 5).length;
+    return {
+      total,
+      avgRating,
+      fiveStarRate: total ? Math.round((fiveStarCount / total) * 100) : 0,
+      recent: rows.slice(0, 10),
+    };
   }
 
   private async findUserIdsForPatient(patientId: string): Promise<string[]> {

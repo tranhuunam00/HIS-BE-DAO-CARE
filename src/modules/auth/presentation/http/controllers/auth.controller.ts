@@ -13,6 +13,8 @@ import { RefreshTokenUseCase } from '../../../application/use-cases/refresh-toke
 import { LogoutUseCase } from '../../../application/use-cases/logout.use-case';
 import { GetCurrentUserUseCase } from '../../../application/use-cases/get-current-user.use-case';
 import { ChangeOwnPasswordUseCase } from '../../../application/use-cases/change-own-password.use-case';
+import { TwoFactorUseCases } from '../../../application/use-cases/two-factor.use-cases';
+import { TwoFactorVerifyDto } from '../../../application/dtos/two-factor.dto';
 import { ChangeOwnPasswordDto } from '../../../application/dtos/user-admin.dto';
 import { LoginDto } from '../../../application/dtos/login.dto';
 import { GoogleLoginDto, GoogleLoginResponseDto } from '../../../application/dtos/google-login.dto';
@@ -49,6 +51,7 @@ export class AuthController {
     private readonly changeOwnPasswordUseCase: ChangeOwnPasswordUseCase,
     private readonly requestEmailCodeUseCase: RequestEmailCodeUseCase,
     private readonly resetPasswordWithEmailCodeUseCase: ResetPasswordWithEmailCodeUseCase,
+    private readonly twoFactorUseCases: TwoFactorUseCases,
   ) {}
 
   /** IP thật (Express đã tính theo 'trust proxy'); không đọc thẳng X-Forwarded-For vì client tự gửi được. */
@@ -221,5 +224,63 @@ export class AuthController {
       description: 'Người dùng tự đổi mật khẩu',
       ipAddress: this.clientIp(req),
     });
+  }
+
+  @Get('2fa/status')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Kiểm tra trạng thái xác thực 2 lớp (TOTP 2FA)' })
+  getTwoFactorStatus(@Req() req: Request) {
+    const user = (req as Request & { user: JwtUser }).user;
+    return this.twoFactorUseCases.getStatus(user.sub);
+  }
+
+  @Post('2fa/setup')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Khởi tạo bí mật TOTP & mã QR Authenticator cho tài khoản' })
+  setupTwoFactor(@Req() req: Request) {
+    const user = (req as Request & { user: JwtUser }).user;
+    return this.twoFactorUseCases.setup(user.sub);
+  }
+
+  @Post('2fa/enable')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Xác nhận mã 6 số để kích hoạt 2FA' })
+  async enableTwoFactor(@Req() req: Request, @Body() dto: TwoFactorVerifyDto) {
+    const user = (req as Request & { user: JwtUser }).user;
+    const res = await this.twoFactorUseCases.enable(user.sub, dto.code);
+    await this.createAuditLogUseCase.execute({
+      userId: user.sub,
+      userName: user.username ?? user.email,
+      userRole: user.roleName,
+      action: AUDIT_LOG_ACTION.CHANGE_OWN_PASSWORD,
+      module: AUDIT_LOG_MODULE.AUTH,
+      description: 'Kích hoạt xác thực 2 lớp (TOTP 2FA)',
+      ipAddress: this.clientIp(req),
+    });
+    return res;
+  }
+
+  @Post('2fa/disable')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Tắt xác thực 2 lớp (2FA) bằng mã 6 số hiện tại' })
+  async disableTwoFactor(@Req() req: Request, @Body() dto: TwoFactorVerifyDto) {
+    const user = (req as Request & { user: JwtUser }).user;
+    const res = await this.twoFactorUseCases.disable(user.sub, dto.code);
+    await this.createAuditLogUseCase.execute({
+      userId: user.sub,
+      userName: user.username ?? user.email,
+      userRole: user.roleName,
+      action: AUDIT_LOG_ACTION.CHANGE_OWN_PASSWORD,
+      module: AUDIT_LOG_MODULE.AUTH,
+      description: 'Tắt xác thực 2 lớp (TOTP 2FA)',
+      ipAddress: this.clientIp(req),
+    });
+    return res;
   }
 }

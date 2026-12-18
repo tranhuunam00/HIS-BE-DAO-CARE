@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, MinLength } from 'class-validator';
+import { IsString, IsNotEmpty, MinLength, IsOptional, Matches } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class LoginDto {
@@ -11,4 +11,10 @@ export class LoginDto {
   @IsNotEmpty({ message: 'Mật khẩu không được để trống' })
   @MinLength(6, { message: 'Mật khẩu phải dài tối thiểu 6 ký tự' })
   password: string;
+
+  @ApiProperty({ required: false, example: '123456', description: 'Mã xác thực 2FA 6 số (bắt buộc nếu tài khoản đã bật 2FA)' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{6}$/, { message: 'Mã 2FA phải gồm 6 chữ số' })
+  totpCode?: string;
 }

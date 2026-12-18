@@ -36,6 +36,8 @@ export function mapManagedUserResponse(
     isActive: user.isActive,
     lockedAt: user.lockedAt,
     lockReason: user.lockReason,
+    twoFactorEnabled: Boolean(user.twoFactorEnabled),
+    twoFactorVerifiedAt: user.twoFactorVerifiedAt ?? null,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };

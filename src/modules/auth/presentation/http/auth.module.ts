@@ -28,6 +28,7 @@ import { LockManagedUserUseCase } from '../../application/use-cases/lock-managed
 import { UnlockManagedUserUseCase } from '../../application/use-cases/unlock-managed-user.use-case';
 import { ResetManagedUserPasswordUseCase } from '../../application/use-cases/reset-managed-user-password.use-case';
 import { ChangeOwnPasswordUseCase } from '../../application/use-cases/change-own-password.use-case';
+import { TwoFactorUseCases } from '../../application/use-cases/two-factor.use-cases';
 import { ListRolesUseCase } from '../../application/use-cases/list-roles.use-case';
 import {
   CreateLoginTimeWindowUseCase,
@@ -113,6 +114,7 @@ dotenv.config({ path: path.join(__dirname, '../../../../../../.env') });
     UnlockManagedUserUseCase,
     ResetManagedUserPasswordUseCase,
     ChangeOwnPasswordUseCase,
+    TwoFactorUseCases,
     ListRolesUseCase,
     ListLoginTimeWindowsUseCase,
     CreateLoginTimeWindowUseCase,
