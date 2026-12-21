@@ -38,6 +38,7 @@ import {
   DradsClient,
 } from '../infrastructure/drads/drads.client';
 import { verifySignature } from '../infrastructure/drads/drads-signature';
+import { pickAccessionNo } from '../domain/accession-no';
 
 /** Thứ tự trạng thái để không lùi trạng thái khi sự kiện đến không theo thứ tự. */
 const STATUS_RANK: Record<string, number> = {
@@ -65,8 +66,9 @@ interface OrderItemContext {
   patient_code: string;
   patient_name: string;
   gender: string | null;
-  dob: string | Date | null;
+  dob: string | null;
   cccd: string | null;
+  phone: string | null;
   reason: string | null;
   branch_id: string | null;
   assessment: string | null;
@@ -95,11 +97,9 @@ const header = (
   return Array.isArray(v) ? v[0] : v;
 };
 
-const toIsoDate = (d: string | Date | null): string | null => {
-  if (!d) return null;
-  const date = d instanceof Date ? d : new Date(d);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
-};
+/** Ngày sinh đọc từ DB dạng chuỗi YYYY-MM-DD; không đi qua Date để không lùi 1 ngày theo múi giờ. */
+const toIsoDate = (d: string | null): string | null =>
+  d && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : null;
 
 /** Đường dẫn webhook (sau tiền tố api/v1) dùng để kiểm chữ ký. */
 export const DRADS_WEBHOOK_PATH = '/api/v1/integrations/drads/webhook';
@@ -163,7 +163,17 @@ export class DradsIntegrationService {
     if (!mapping || !examPartCode)
       throw new BadRequestException(INTEGRATION_MESSAGES.NO_MAPPING);
 
-    const accessionNo = `${ctx.order_code}-${ctx.seq}`;
+    let eo = await this.externalOrders.findOne({
+      where: { systemCode: INTEGRATION_SYSTEM.DRADS, orderItemId: ctx.item_id },
+    });
+    // Mã phiếu cấp 1 lần cho mỗi dòng chỉ định; dòng mới không dùng lại số đã cấp
+    const accessionNo =
+      eo?.accessionNo ??
+      pickAccessionNo(
+        ctx.order_code,
+        Number(ctx.seq),
+        await this.usedAccessionNos(ctx.order_code),
+      );
     const indication =
       [ctx.reason, ctx.assessment ? `Chẩn đoán: ${ctx.assessment}` : null]
         .filter(Boolean)
@@ -186,6 +196,7 @@ export class DradsIntegrationService {
         gender: ctx.gender || 'OTHER',
         dob: toIsoDate(ctx.dob),
         nationalId: ctx.cccd || null,
+        phone: ctx.phone || null,
       },
       staff: {
         externalUserCode: staff.staff_code || staff.id,
@@ -196,9 +207,6 @@ export class DradsIntegrationService {
       },
     });
 
-    let eo = await this.externalOrders.findOne({
-      where: { systemCode: INTEGRATION_SYSTEM.DRADS, orderItemId: ctx.item_id },
-    });
     if (!eo)
       eo = this.externalOrders.create({
         systemCode: INTEGRATION_SYSTEM.DRADS,
@@ -240,6 +248,15 @@ export class DradsIntegrationService {
     }
   }
 
+  private async usedAccessionNos(orderCode: string): Promise<string[]> {
+    const rows: { accession_no: string }[] = await this.db.query(
+      `SELECT accession_no FROM his.external_orders
+        WHERE system_code = $1 AND accession_no LIKE $2`,
+      [INTEGRATION_SYSTEM.DRADS, `${orderCode}-%`],
+    );
+    return rows.map((r) => r.accession_no);
+  }
+
   private async findStaff(userId: string): Promise<StaffContext | null> {
     const rows: StaffContext[] = await this.db.query(
       `SELECT id, staff_code, full_name, title, academic_title, degree
@@ -257,7 +274,7 @@ export class DradsIntegrationService {
               o.id AS order_id, o.order_code,
               (SELECT COUNT(*) FROM his.order_items x WHERE x.order_id = o.id AND x.created_at <= oi.created_at)::text AS seq,
               s.id AS service_id, s.code AS service_code, s.name AS service_name, s.category,
-              p.patient_code, p.full_name AS patient_name, p.gender, p.dob, p.cccd,
+              p.patient_code, p.full_name AS patient_name, p.gender, p.dob::text AS dob, p.cccd, p.phone,
               v.reason, v.branch_id,
               (SELECT mr.assessment FROM his.medical_records mr WHERE mr.visit_id = o.visit_id LIMIT 1) AS assessment
          FROM his.order_items oi
@@ -416,8 +433,14 @@ export class DradsIntegrationService {
 
     const result = state.result;
     if (result && result.version > eo.resultVersion) {
+      // Lần xử lý trước có thể đã lưu bản này rồi lỗi ở bước sau: ghi đè cùng bản, không tạo dòng trùng.
+      // resultVersion chỉ được lưu ở cuối, nên lần gửi lại luôn làm tiếp được phần còn thiếu.
+      const saved = await this.results.findOne({
+        where: { externalOrderId: eo.id, version: result.version },
+      });
       await this.results.save(
         this.results.create({
+          ...(saved ? { id: saved.id } : {}),
           externalOrderId: eo.id,
           version: result.version,
           findingsText: result.findingsText || null,
@@ -519,15 +542,22 @@ export class DradsIntegrationService {
     }
   }
 
-  /** Ca chưa xong, lâu không có sự kiện -> hỏi lại D-RADS (bù sự kiện bị lỡ). */
+  /** Ca chưa xong, hoặc đã duyệt mà chưa nhận kết quả, lâu không có sự kiện -> hỏi lại D-RADS. */
   async reconcile(staleBefore: Date, limit: number) {
     const rows: Array<{ order_item_id: string }> = await this.db.query(
       `SELECT order_item_id FROM his.external_orders
         WHERE system_code = $1 AND external_case_id IS NOT NULL
-          AND (external_status IS NULL OR external_status <> ALL($2))
+          AND (external_status IS NULL OR external_status <> ALL($2)
+               OR (external_status = $5 AND result_version = 0))
           AND COALESCE(last_event_at, last_launched_at, created_at) < $3
         ORDER BY updated_at LIMIT $4`,
-      [INTEGRATION_SYSTEM.DRADS, [...DRADS_FINAL_STATUSES], staleBefore, limit],
+      [
+        INTEGRATION_SYSTEM.DRADS,
+        [...DRADS_FINAL_STATUSES],
+        staleBefore,
+        limit,
+        DRADS_CASE_STATUS.VERIFIED,
+      ],
     );
     for (const row of rows) {
       try {

@@ -57,7 +57,7 @@ D-CARE (bác sĩ đã đăng nhập D-CARE)                 D-RADS
 | Trường gửi | Lấy từ (D-CARE) | Ghi vào (D-RADS) | Bắt buộc | Ghi chú |
 |---|---|---|---|---|
 | `order.externalOrderId` | `order_items.id` | `partner_case_links.external_order_id` | ✔ | Khóa chống trùng: cùng đối tác + mã này thì luôn ra cùng một ca |
-| `order.accessionNo` | `orders.order_code` + số thứ tự dòng | `patient_diagnose.SID` | ✔ | Mã in trên phiếu |
+| `order.accessionNo` | `orders.order_code` + số thứ tự dòng (cấp 1 lần, lưu ở `external_orders.accession_no`; dòng mới bỏ qua mọi số đã cấp) | `patient_diagnose.SID` | ✔ | Mã in trên phiếu. D-RADS chặn trùng trong cùng đối tác: `409 DUPLICATE_ACCESSION_NO` |
 | `order.serviceCode` | `services.code` | (chỉ để đối soát) | ✔ | |
 | `order.serviceName` | `services.name` | (chỉ để đối soát) | ✔ | |
 | `order.templateServiceCode` | `integration_mappings` (SERVICE) | `patient_diagnose.id_template_service` (tra theo `template_services.code`) | ✔ | Ví dụ `SACĐ`, `XQTQ`, `MSCT`, `CMRI` |
@@ -68,7 +68,8 @@ D-CARE (bác sĩ đã đăng nhập D-CARE)                 D-RADS
 | `patient.fullName` | `patients.full_name` | `patient_diagnose.name` | ✔ | |
 | `patient.gender` | `patients.gender` (`MALE`/`FEMALE`/`OTHER`) | `patient_diagnose.gender` (`Nam`/`Nữ`/`Khác`) | ✔ | D-RADS tự đổi nhãn |
 | `patient.dob` | `patients.dob` | `patient_diagnose.dob`, `birth_year` | | |
-| `patient.nationalId` | `patients.cccd` | `patient_diagnose.CCCD` | | Có thì gửi, không có thì để trống. Không gửi giá trị giả. |
+| `patient.nationalId` | `patients.cccd` | `patient_diagnose.CCCD` | | Có thì gửi, không có thì để trống. Không gửi giá trị giả. D-RADS vẫn tạo ca khi thiếu; D-CARE hiện cảnh báo "chưa có CCCD" (không chặn). |
+| `patient.phone` | `patients.phone` | `patient_diagnose.phoneNumber` | | Hiển thị trên ca đọc. Tối đa 20 ký tự. |
 | `staff.externalUserCode` | `staff.staff_code` | `partner_user_links.external_user_code` | ✔ | Khóa nối tài khoản |
 | `staff.fullName` | `staff.full_name` | `doctors.full_name` | ✔ | |
 | `staff.role` | `staff.title` | `partner_role_mappings.external_role` → role D-RADS | ✔ | Hiện chỉ cho `DOCTOR` |
@@ -186,6 +187,28 @@ D-CARE xử lý từng loại sự kiện:
    - Đặt 4 biến `DRADS_*` trong `.env`.
    - Vào Cấu hình → Kết nối D-RADS: bật kết nối, chọn chi nhánh, ánh xạ dịch vụ CĐHA. Nội soi không đọc trên D-RADS nên để trống.
 
+## 5c. Chặng D-RADS ↔ D-SONO (siêu âm): mở một chạm
+
+D-SONO đăng nhập bằng tài khoản D-RADS. Bác sĩ D-CARE có tài khoản D-RADS do đối tác tạo: không email, không mật khẩu, không Mã D-SONO. Vì vậy chặng này cũng dùng mã mở dùng 1 lần.
+
+```
+D-RADS (bác sĩ đang đăng nhập)                         D-SONO
+1. Bấm [D-SONO] trên ca ─ POST /api/dsono-sso/launch ─► (D-RADS cấp mã 1 lần, 60 giây, lưu bản băm)
+2. Mở tab {D-SONO}?accessionNo=…&sso=<mã>  ──────────►  3. FE xoá ?sso khỏi URL, gọi POST /api/auth/sso
+                                                        4. BE D-SONO ─ POST /api/dsono-sso/exchange (x-dsono-secret) ─► D-RADS
+                                                           Chưa có hồ sơ D-SONO và canProvision = true:
+                                                           tạo bác sĩ DSxxxxx (nguồn HOMECARE)
+                                                           ─ POST /api/dsono-sso/link-doctor ─► D-RADS ghi dsono_doctor_code
+                                                           (D-RADS từ chối -> huỷ hồ sơ vừa tạo)
+                                                        5. Kéo worklist từ D-RADS rồi mở thẳng màn khám ca
+                                                        6. Ký trả kết quả ─ /api/dsono/receive-result ─► D-RADS
+D-RADS: ca -> Đã duyệt + phiếu D-FORM v3 ─► outbox ─► D-CARE (mục 3.4)
+```
+
+- `link-doctor` chỉ nhận tài khoản do HIS đối tác tạo và chưa có Mã D-SONO. Bác sĩ khác do quản trị viên gán. Mã phải đúng dạng `DS` + số. Không cho ghi đè mã đã gán.
+- Bảng mới bên D-RADS: `dsono_launch_codes` (migration `20261221000002`).
+- Biến môi trường: `DSONO_SHARED_SECRET` (trùng nhau ở Homecare_BE và D-SONO backend), `HOMECARE_API_URL` (D-SONO trỏ tới D-RADS), `VITE_DSONO_URL` (FE D-RADS trỏ tới D-SONO).
+
 ## 6. Mã lỗi
 
 | HTTP | Mã | Khi nào |
@@ -194,4 +217,5 @@ D-CARE xử lý từng loại sự kiện:
 | 403 | `ROLE_NOT_ALLOWED` | Role bên đối tác chưa được ánh xạ |
 | 404 | `CASE_NOT_FOUND` | Không có ca theo `externalOrderId` |
 | 409 | `CASE_ALREADY_VERIFIED` | Hủy ca đã duyệt |
+| 409 | `DUPLICATE_ACCESSION_NO` | Mã phiếu đã dùng cho ca khác (khác `externalOrderId`) của cùng đối tác, chưa hủy |
 | 422 | `UNKNOWN_TEMPLATE_SERVICE` / `UNKNOWN_EXAM_PART` | Mã dịch vụ hoặc vùng chụp không có bên D-RADS |

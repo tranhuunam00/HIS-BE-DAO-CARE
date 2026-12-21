@@ -29,6 +29,7 @@ export interface DradsReadSessionRequest {
     gender: string;
     dob: string | null;
     nationalId: string | null;
+    phone?: string | null;
   };
   staff: {
     externalUserCode: string;
