@@ -1,0 +1,403 @@
+diff --git a/backend/src/index.ts b/backend/src/index.ts
+index 3a84b24..8270af5 100755
+--- a/backend/src/index.ts
++++ b/backend/src/index.ts
+@@ -10,6 +10,7 @@ import { createAuthMiddleware } from './presentation/middleware/authMiddleware';
+ import { SecurityConfig } from './infrastructure/security/SecurityConfig';
+ import { PostgreClinicalTemplateRepository } from './infrastructure/repositories/PostgreClinicalTemplateRepository';
+ import { registerPgTypeParsers } from './infrastructure/db/pgTypes';
++import { ResultRetryService } from './services/resultRetryService';
+ 
+ dotenv.config();
+ // Cột DATE đọc thành chuỗi (tránh lệch 1 ngày theo múi giờ khi hiển thị/in ngày sinh)
+@@ -113,6 +114,8 @@ app.use('/api', createApiRouter(dbPool, templateService));
+ app.use(SecurityConfig.createSafeErrorHandler());
+ 
+ app.listen(PORT, () => {
++  // Tự gửi lại kết quả đã ký mà HomeCare chưa nhận được. Tắt bằng DSONO_RESULT_RETRY_DISABLED=true
++  if (process.env.DSONO_RESULT_RETRY_DISABLED !== 'true') new ResultRetryService(dbPool, hisSyncAdapter).start();
+   console.log(`🚀 [D-SONO Backend] Server is running at http://0.0.0.0:${PORT}`);
+   console.log(`📡 Health Check endpoint: http://0.0.0.0:${PORT}/api/health`);
+ });
+diff --git a/backend/src/infrastructure/repositories/PostgreUltrasoundOrderRepository.ts b/backend/src/infrastructure/repositories/PostgreUltrasoundOrderRepository.ts
+index 38fa679..e3ebb21 100755
+--- a/backend/src/infrastructure/repositories/PostgreUltrasoundOrderRepository.ts
++++ b/backend/src/infrastructure/repositories/PostgreUltrasoundOrderRepository.ts
+@@ -10,6 +10,7 @@ import { mapHomeCareStatusToDsono } from '../../constants/statusMapping';
+ import { toVnYmd } from '../../shared/vnDate';
+ import { homecareFetch } from '../../shared/homecareIntegration';
+ import { UNKNOWN_DOB, dobFromHomecare, toDobString } from '../../shared/dob';
++import { genderFromHomecare } from '../../shared/gender';
+ 
+ /**
+  * Infrastructure Layer: PostgreUltrasoundOrderRepository
+@@ -102,7 +103,8 @@ export class PostgreUltrasoundOrderRepository implements IUltrasoundOrderReposit
+           order_time: it.created_at ? new Date(it.created_at) : new Date(),
+           is_urgent: false,
+           source: 'HOMECARE',
+-          his_sync_status: 'synced',
++          // Kết quả đã ký nhưng chưa về được HomeCare -> báo rõ, không hiện "đã đồng bộ"
++          his_sync_status: lo?.report_sync_status === 'failed' ? 'failed' : 'synced',
+           status,
+           patient_type: '',
+           referring_doctor: '',
+@@ -132,14 +134,14 @@ export class PostgreUltrasoundOrderRepository implements IUltrasoundOrderReposit
+     const run = async (withMachine: boolean) => {
+       const q = withMachine
+         ? `SELECT o.accession_no, o.status, o.template_code, o.service_name, o.clinical_diagnosis, o.machine_id, o.doctor_code, o.room_code, o.conclusion,
+-                  COALESCE(d.full_name, o.doctor_name) AS doctor_name, m.machine_name, m.manufacturer, m.model, rep.id AS report_id
++                  COALESCE(d.full_name, o.doctor_name) AS doctor_name, m.machine_name, m.manufacturer, m.model, rep.id AS report_id, rep.sync_status AS report_sync_status
+            FROM ultrasound_orders o
+            LEFT JOIN doctors d ON o.doctor_code = d.doctor_code
+            LEFT JOIN ultrasound_machines m ON o.machine_id = m.machine_id
+            LEFT JOIN ultrasound_reports rep ON o.accession_no = rep.accession_no
+            WHERE o.accession_no = ANY($1)`
+         : `SELECT o.accession_no, o.status, o.template_code, o.service_name, o.clinical_diagnosis, o.machine_id, o.doctor_code, o.room_code, o.conclusion,
+-                  o.doctor_name, rep.id AS report_id
++                  o.doctor_name, rep.id AS report_id, rep.sync_status AS report_sync_status
+            FROM ultrasound_orders o
+            LEFT JOIN ultrasound_reports rep ON o.accession_no = rep.accession_no
+            WHERE o.accession_no = ANY($1)`;
+@@ -167,7 +169,7 @@ export class PostgreUltrasoundOrderRepository implements IUltrasoundOrderReposit
+     const acc = String(it.accession_no);
+     const pid = it.pid || `PID_${acc}`;
+     const pName = it.patient_name || 'Bệnh nhân';
+-    const pGender = it.gender === 'Nữ' ? 'Nữ' : 'Nam';
++    const pGender = genderFromHomecare(it.gender);
+     // Không rõ năm sinh -> mốc UNKNOWN_DOB (đọc ra là "không rõ"), KHÔNG bịa 1990-01-01
+     const pDob = dobFromHomecare(it);
+     const clinicCode = it.id_clinic ? String(it.id_clinic) : '1';
+@@ -187,6 +189,7 @@ export class PostgreUltrasoundOrderRepository implements IUltrasoundOrderReposit
+          VALUES ($1, $2, $3, $4, $5, $6)
+          ON CONFLICT (pid) DO UPDATE
+          SET full_name = EXCLUDED.full_name, gender = EXCLUDED.gender,
++             dob = CASE WHEN EXCLUDED.dob = '${UNKNOWN_DOB}' THEN patients.dob ELSE EXCLUDED.dob END,
+              phone = COALESCE(EXCLUDED.phone, patients.phone), address = COALESCE(EXCLUDED.address, patients.address)`,
+         [pid, pName, pGender, pDob, it.phone || null, it.address || null]
+       );
+@@ -206,6 +209,8 @@ export class PostgreUltrasoundOrderRepository implements IUltrasoundOrderReposit
+            patient_type = '', referring_doctor = '', referring_department = '', clinical_notes = '',
+            clinical_diagnosis = EXCLUDED.clinical_diagnosis,
+            patient_name = EXCLUDED.patient_name,
++           gender = EXCLUDED.gender,
++           dob = CASE WHEN EXCLUDED.dob = '${UNKNOWN_DOB}' THEN ultrasound_orders.dob ELSE EXCLUDED.dob END,
+            service_name = EXCLUDED.service_name,
+            his_service_code = EXCLUDED.his_service_code,
+            template_code = CASE
+diff --git a/backend/src/routes/hisRoutes.ts b/backend/src/routes/hisRoutes.ts
+index 3ad7c20..0815f78 100755
+--- a/backend/src/routes/hisRoutes.ts
++++ b/backend/src/routes/hisRoutes.ts
+@@ -4,6 +4,8 @@ import { HisSyncAdapter } from '../domain/his/HisSyncAdapter';
+ import { mapHomeCareStatusToDsono } from '../constants/statusMapping';
+ import { unwrapHomecareEnvelope } from '../shared/homecareEnvelope';
+ import { homecareFetch } from '../shared/homecareIntegration';
++import { UNKNOWN_DOB, dobFromHomecare } from '../shared/dob';
++import { genderFromHomecare } from '../shared/gender';
+ 
+ export function createHisRouter(dbPool: Pool, _hisSyncAdapter: HisSyncAdapter) {
+   const router = Router();
+@@ -96,8 +98,8 @@ export function createHisRouter(dbPool: Pool, _hisSyncAdapter: HisSyncAdapter) {
+             for (const item of hcData) {
+               const pid = item.pid || `PID_${item.accession_no}`;
+               const pName = item.patient_name || 'Bệnh nhân';
+-              const pGender = item.gender === 'Nữ' ? 'Nữ' : 'Nam';
+-              const pDob = item.age ? `${new Date().getFullYear() - item.age}-01-01` : '1990-01-01';
++              const pGender = genderFromHomecare(item.gender);
++              const pDob = dobFromHomecare(item);
+               const orderStatus = mapHomeCareStatusToDsono(item.status);
+               const clinicCode = item.id_clinic ? String(item.id_clinic) : '1';
+               const clinicName = item.clinic_name || 'Phòng khám HomeCare';
+@@ -114,7 +116,8 @@ export function createHisRouter(dbPool: Pool, _hisSyncAdapter: HisSyncAdapter) {
+                 `INSERT INTO patients (pid, full_name, gender, dob, phone, address)
+                  VALUES ($1, $2, $3, $4, $5, $6)
+                  ON CONFLICT (pid) DO UPDATE 
+-                 SET full_name = EXCLUDED.full_name, gender = EXCLUDED.gender, phone = COALESCE(EXCLUDED.phone, patients.phone)`,
++                 SET full_name = EXCLUDED.full_name, gender = EXCLUDED.gender, phone = COALESCE(EXCLUDED.phone, patients.phone),
++                     dob = CASE WHEN EXCLUDED.dob = '${UNKNOWN_DOB}' THEN patients.dob ELSE EXCLUDED.dob END`,
+                 [pid, pName, pGender, pDob, item.phone || null, item.address || null]
+               );
+               const orderCreatedAt = item.created_at ? new Date(item.created_at).toISOString() : new Date().toISOString();
+@@ -151,6 +154,8 @@ export function createHisRouter(dbPool: Pool, _hisSyncAdapter: HisSyncAdapter) {
+                 ON CONFLICT (accession_no) DO UPDATE
+                 -- HomeCare là nguồn chân lý về trạng thái (HomeCare hủy đọc/trả lại -> D-SONO theo)
+                 SET status = EXCLUDED.status,
++                gender = EXCLUDED.gender,
++                dob = CASE WHEN EXCLUDED.dob = '${UNKNOWN_DOB}' THEN ultrasound_orders.dob ELSE EXCLUDED.dob END,
+                 patient_type = '', referring_doctor = '', referring_department = '', clinical_notes = '',
+                 clinical_diagnosis = EXCLUDED.clinical_diagnosis,
+                 service_name = EXCLUDED.service_name,
+diff --git a/backend/src/services/resultRetryService.test.ts b/backend/src/services/resultRetryService.test.ts
+new file mode 100644
+index 0000000..dfaafee
+--- /dev/null
++++ b/backend/src/services/resultRetryService.test.ts
+@@ -0,0 +1,77 @@
++import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
++import { ResultRetryService } from './resultRetryService';
++import { genderFromHomecare } from '../shared/gender';
++import { dobFromHomecare } from '../shared/dob';
++
++const row = { accession_no: '180', version: 'v1', conclusion: 'Gan nhiễm mỡ', source: 'HOMECARE', doctor_code: 'DS00006' };
++
++function setup(hc: { status: number; body?: any }, syncStatus = 'synced') {
++  const db = { query: vi.fn(async (sql: string) => ({ rows: sql.includes('SELECT') ? [row] : [] })) };
++  const adapter = { dispatchReportToHis: vi.fn(async () => ({ syncStatus })) };
++  const fetchHc = vi.fn(async () => ({
++    ok: hc.status < 400,
++    status: hc.status,
++    json: async () => ({ success: true, data: { success: true, data: hc.body } }),
++  }));
++  const service = new ResultRetryService(db as any, adapter as any, fetchHc as any);
++  const marked = () => db.query.mock.calls.filter((c: any[]) => c[0].includes('UPDATE')).length;
++  return { service, adapter, fetchHc, marked };
++}
++
++describe('ResultRetryService', () => {
++  let warn: any;
++  beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined as any); });
++  afterEach(() => warn.mockRestore());
++
++  it('ca chưa có kết quả bên HomeCare -> gửi lại và đánh dấu đã đồng bộ', async () => {
++    const s = setup({ status: 200, body: { patient_diagnose_id: 180, status: 3, has_result: false } });
++    await s.service.tick(0);
++    expect(s.adapter.dispatchReportToHis).toHaveBeenCalledTimes(1);
++    expect(s.marked()).toBe(1);
++  });
++
++  it('lần gửi trước thực ra đã tới -> chỉ đánh dấu, không gửi trùng', async () => {
++    const s = setup({ status: 200, body: { patient_diagnose_id: 180, status: 6, has_result: true, conclusion: 'Gan  nhiễm mỡ' } });
++    await s.service.tick(0);
++    expect(s.adapter.dispatchReportToHis).not.toHaveBeenCalled();
++    expect(s.marked()).toBe(1);
++  });
++
++  it('HomeCare đã duyệt kết luận khác -> không ghi đè, không thử lại', async () => {
++    const s = setup({ status: 200, body: { patient_diagnose_id: 180, status: 6, has_result: true, conclusion: 'Bình thường' } });
++    await s.service.tick(0);
++    await s.service.tick(1e12);
++    expect(s.adapter.dispatchReportToHis).not.toHaveBeenCalled();
++    expect(s.marked()).toBe(0);
++    expect(s.fetchHc).toHaveBeenCalledTimes(1);
++  });
++
++  it('ca đã hủy (404) -> ngừng gửi', async () => {
++    const s = setup({ status: 404 });
++    await s.service.tick(0);
++    await s.service.tick(1e12);
++    expect(s.fetchHc).toHaveBeenCalledTimes(1);
++  });
++
++  it('vẫn lỗi -> chờ rồi thử lại', async () => {
++    const s = setup({ status: 200, body: { patient_diagnose_id: 180, status: 3, has_result: false } }, 'failed');
++    await s.service.tick(0);
++    await s.service.tick(1000);
++    expect(s.adapter.dispatchReportToHis).toHaveBeenCalledTimes(1);
++    await s.service.tick(60_000);
++    expect(s.adapter.dispatchReportToHis).toHaveBeenCalledTimes(2);
++    expect(s.marked()).toBe(0);
++  });
++});
++
++describe('Thông tin bệnh nhân từ HomeCare', () => {
++  it('giới tính Khác / trống không bị đổi thành Nam', () => {
++    expect(genderFromHomecare('Khác')).toBe('Khác');
++    expect(genderFromHomecare('')).toBe('Khác');
++    expect(genderFromHomecare('Nữ')).toBe('Nữ');
++    expect(genderFromHomecare('Nam')).toBe('Nam');
++  });
++  it('có ngày sinh đầy đủ -> giữ đúng ngày', () => {
++    expect(dobFromHomecare({ dob: '1990-05-20', birth_year: 1990 })).toBe('1990-05-20');
++  });
++});
+diff --git a/backend/src/services/resultRetryService.ts b/backend/src/services/resultRetryService.ts
+new file mode 100644
+index 0000000..b4d17a1
+--- /dev/null
++++ b/backend/src/services/resultRetryService.ts
+@@ -0,0 +1,129 @@
++import type { Pool } from 'pg';
++import type { HisSyncAdapter } from '../domain/his/HisSyncAdapter';
++import { HOMECARE_DIAGNOSE_STATUS } from '../constants/statusMapping';
++import { homecareFetch } from '../shared/homecareIntegration';
++import { unwrapHomecareEnvelope } from '../shared/homecareEnvelope';
++
++const INTERVAL_MS = 60_000;
++const BATCH = 20;
++const BASE_BACKOFF_MS = 60_000;
++const MAX_BACKOFF_MS = 60 * 60 * 1000;
++
++const norm = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
++
++/**
++ * Gửi lại kết quả ĐÃ KÝ mà HomeCare (D-RADS) chưa nhận được (ultrasound_reports.sync_status = 'failed').
++ * Trước khi gửi luôn hỏi trạng thái ca bên HomeCare:
++ *  - ca không còn (đã hủy/xóa): ngừng gửi, phiếu giữ 'failed';
++ *  - ca đã duyệt cùng kết luận: lần gửi trước thực ra đã tới -> đánh dấu 'synced';
++ *  - ca đã duyệt với kết luận khác: KHÔNG ghi đè bản đã duyệt, để bác sĩ mở lại và ký.
++ */
++export class ResultRetryService {
++  private timer: NodeJS.Timeout | null = null;
++  private running = false;
++  /** Khoá = ca + lần ký; ký lại tạo khoá mới nên được gửi lại từ đầu. */
++  private readonly state = new Map<string, { attempts: number; nextAt: number }>();
++
++  constructor(
++    private readonly db: Pick<Pool, 'query'>,
++    private readonly adapter: Pick<HisSyncAdapter, 'dispatchReportToHis'>,
++    private readonly fetchHomecare: typeof homecareFetch = homecareFetch
++  ) {}
++
++  start() {
++    if (!this.timer) this.timer = setInterval(() => void this.tick(), INTERVAL_MS);
++  }
++
++  stop() {
++    if (this.timer) clearInterval(this.timer);
++    this.timer = null;
++  }
++
++  async tick(now = Date.now()) {
++    if (this.running) return;
++    this.running = true;
++    try {
++      const { rows } = await this.db.query(
++        `SELECT r.accession_no, r.doctor_code, r.doctor_name, r.findings_text, r.conclusion, r.recommendation,
++                r.tirads_grade, r.birads_grade, r.updated_at::text AS version, o.pid, o.patient_name, o.source,
++                (SELECT m.his_doctor_code FROM doctor_mappings m
++                  WHERE m.source_code = 'HOMECARE' AND m.dsono_doctor_code = r.doctor_code LIMIT 1) AS his_doctor_code
++           FROM ultrasound_reports r
++           JOIN ultrasound_orders o ON o.accession_no = r.accession_no
++          WHERE r.sync_status = 'failed' AND o.source = 'HOMECARE'
++          ORDER BY r.updated_at`
++      );
++      const live = new Set(rows.map((r: any) => this.key(r)));
++      for (const k of this.state.keys()) if (!live.has(k)) this.state.delete(k);
++      const due = rows.filter((r: any) => (this.state.get(this.key(r))?.nextAt ?? 0) <= now).slice(0, BATCH);
++      for (const row of due) {
++        try {
++          await this.retryOne(row, now);
++        } catch (err: any) {
++          this.backoff(row, now);
++          console.warn(`⚠️ [ResultRetry] Ca ${row.accession_no}:`, err?.message);
++        }
++      }
++    } catch (err: any) {
++      console.warn('⚠️ [ResultRetry] Không đọc được danh sách chờ gửi lại:', err?.message);
++    } finally {
++      this.running = false;
++    }
++  }
++
++  private key(row: any) {
++    return `${row.accession_no}|${row.version}`;
++  }
++
++  private backoff(row: any, now: number) {
++    const attempts = (this.state.get(this.key(row))?.attempts ?? 0) + 1;
++    const wait = Math.min(BASE_BACKOFF_MS * 2 ** (attempts - 1), MAX_BACKOFF_MS);
++    this.state.set(this.key(row), { attempts, nextAt: now + wait });
++  }
++
++  private giveUp(row: any, reason: string) {
++    this.state.set(this.key(row), { attempts: 0, nextAt: Infinity });
++    console.warn(`⚠️ [ResultRetry] Ngừng gửi lại ca ${row.accession_no}: ${reason}`);
++  }
++
++  private async retryOne(row: any, now: number) {
++    const res = await this.fetchHomecare(`/api/dsono/result/${encodeURIComponent(row.accession_no)}`, { timeoutMs: 10000 });
++    if (res.status === 404) return this.giveUp(row, 'ca không còn trên HomeCare');
++    if (!res.ok) throw new Error(`HomeCare HTTP ${res.status}`);
++    const current: any = unwrapHomecareEnvelope(await res.json(), 'patient_diagnose_id');
++    if (!current) throw new Error('HomeCare trả dữ liệu không hợp lệ');
++
++    // Đã duyệt nhưng chưa có phiếu = lần gửi trước đứt giữa chừng -> gửi lại để điền phiếu
++    if (Number(current.status) === HOMECARE_DIAGNOSE_STATUS.VERIFIED && current.has_result) {
++      if (norm(current.conclusion) === norm(row.conclusion)) return this.markSynced(row);
++      return this.giveUp(row, 'HomeCare đã duyệt kết luận khác, cần bác sĩ kiểm tra và ký lại');
++    }
++
++    const sent = await this.adapter.dispatchReportToHis({
++      accessionNo: row.accession_no,
++      pid: row.pid,
++      patientName: row.patient_name,
++      doctorCode: row.doctor_code,
++      doctorName: row.doctor_name,
++      hisDoctorCode: row.his_doctor_code || undefined,
++      findingsText: row.findings_text,
++      conclusion: row.conclusion,
++      recommendation: row.recommendation || '',
++      tiradsGrade: row.tirads_grade || undefined,
++      biradsGrade: row.birads_grade || undefined,
++      sourceCode: row.source,
++    });
++    if (sent.syncStatus !== 'synced') return this.backoff(row, now);
++    await this.markSynced(row);
++  }
++
++  /** Chỉ đánh dấu đúng lần ký vừa gửi; bác sĩ ký lại trong lúc gửi thì bản mới vẫn chờ gửi. */
++  private async markSynced(row: any) {
++    await this.db.query(
++      `UPDATE ultrasound_reports SET sync_status = 'synced'
++        WHERE accession_no = $1 AND updated_at::text = $2 AND sync_status = 'failed'`,
++      [row.accession_no, row.version]
++    );
++    this.state.delete(this.key(row));
++  }
++}
+diff --git a/backend/src/shared/dob.ts b/backend/src/shared/dob.ts
+index 59f3179..beaeca9 100755
+--- a/backend/src/shared/dob.ts
++++ b/backend/src/shared/dob.ts
+@@ -34,7 +34,13 @@ export function ageFromDob(v: unknown, now: Date = new Date()): number | null {
+ }
+ 
+ /** Ngày sinh lưu DB từ dữ liệu HomeCare (năm sinh / tuổi); không có -> UNKNOWN_DOB */
+-export function dobFromHomecare(it: { birth_year?: number | null; age?: number | null }, now: Date = new Date()): string {
++export function dobFromHomecare(
++  it: { dob?: string | null; birth_year?: number | null; age?: number | null },
++  now: Date = new Date()
++): string {
++  // HomeCare gửi ngày sinh đầy đủ -> dùng đúng ngày đó, không suy ra 01/01 từ năm sinh
++  const full = toDobString(it?.dob);
++  if (full) return full;
+   const y = Number(it?.birth_year) || (Number(it?.age) > 0 ? now.getFullYear() - Number(it.age) : 0);
+   return y > 1900 && y <= now.getFullYear() ? `${y}-01-01` : UNKNOWN_DOB;
+ }
+diff --git a/backend/src/shared/gender.ts b/backend/src/shared/gender.ts
+new file mode 100644
+index 0000000..143ba11
+--- /dev/null
++++ b/backend/src/shared/gender.ts
+@@ -0,0 +1,7 @@
++export type PatientGender = 'Nam' | 'Nữ' | 'Khác';
++
++/** Giới tính từ HomeCare. Không rõ / giá trị lạ -> 'Khác', KHÔNG mặc định 'Nam' (sai trên phiếu và mẫu khám). */
++export function genderFromHomecare(value: unknown): PatientGender {
++  const v = String(value ?? '').normalize('NFC').trim();
++  return v === 'Nam' || v === 'Nữ' ? v : 'Khác';
++}
+diff --git a/frontend/src/components/clinical/ClinicalExamWorkspace.tsx b/frontend/src/components/clinical/ClinicalExamWorkspace.tsx
+index dc88dba..a429d17 100755
+--- a/frontend/src/components/clinical/ClinicalExamWorkspace.tsx
++++ b/frontend/src/components/clinical/ClinicalExamWorkspace.tsx
+@@ -364,7 +364,7 @@ export const ClinicalExamWorkspace: React.FC<ClinicalExamWorkspaceProps> = ({
+                 </h2>
+                 {hasGenderSpecificOptions && (
+                   <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+-                    {gender === 'Nam' ? 'Đã lọc theo giới tính Nam' : 'Đã lọc theo giới tính Nữ'}
++                    {gender === 'Nam' || gender === 'Nữ' ? `Đã lọc theo giới tính ${gender}` : 'Hiện đủ mục của cả hai giới'}
+                   </span>
+                 )}
+               </div>
+diff --git a/frontend/src/types/worklist.ts b/frontend/src/types/worklist.ts
+index 44248d8..70e3f19 100755
+--- a/frontend/src/types/worklist.ts
++++ b/frontend/src/types/worklist.ts
+@@ -1,5 +1,5 @@
+ export type OrderStatus = 'wait' | 'doing' | 'completed' | 'cancelled';
+-export type Gender = 'Nam' | 'Nữ';
++export type Gender = 'Nam' | 'Nữ' | 'Khác';
+ 
+ export interface FacilityInfo {
+   id?: number;
