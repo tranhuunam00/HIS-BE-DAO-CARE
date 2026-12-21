@@ -23,7 +23,7 @@ async function bootstrap() {
   app.use(cookieParser());
 
   // Cấu hình CORS
-  // Production: CORS_ORIGIN_WHITELIST=https://dcare.home-care.vn,http://localhost
+  // Production: CORS_ORIGIN_WHITELIST=https://home-care.vn,http://localhost
   // (http://localhost = app Android Capacitor). Để trống = cho phép mọi origin.
   const corsWhitelist = (process.env.CORS_ORIGIN_WHITELIST || '')
     .split(',')
