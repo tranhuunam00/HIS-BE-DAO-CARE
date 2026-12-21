@@ -166,3 +166,26 @@ Trạng thái: ✅ xong · 🟡 đang làm · ⬜ chưa làm
   - DB D-CARE từ xa mất kết nối 2 lần, mỗi lần khoảng 10 phút.
   - Dev server vite bị tắt, đã bật lại.
 
+### 21/12/2026 (tối): bệnh nhân xem phiếu PDF (phương án C) + dọn lỗi tồn
+- **Phiếu PDF:**
+  - D-RADS sinh PDF khi duyệt, lưu `partner_case_reports` theo phiên bản (Homecare_BE `4cfea62`).
+  - `result_ready` kèm `attachments`; D-CARE tải về bucket MinIO **riêng tư** `his-dao-care-private`, ghi `external_order_attachments` (D-CARE `c767d10`).
+  - App gọi `GET /visits/:id/services/:itemId/report-pdf` lấy link ký tạm 5 phút; nút "Xem phiếu kết quả" (app `521cc73`).
+- **Header phiếu thật:**
+  - D-CARE gửi cơ sở chỉ định (D-CARE `ed00376`).
+  - D-RADS điền địa chỉ/SĐT phòng khám khi còn trống (Homecare_BE `1c19036`).
+  - D-SONO nhận địa chỉ/SĐT, xóa giá trị mẫu (migration 034), ca cũ cũng cập nhật (DSONO `79bbdfb`, `ed90d56`).
+  - "Thời gian thực hiện" = giờ ký.
+- **Khác:**
+  - Tách `App.tsx` D-SONO 1208 → 497 dòng (DSONO `1654574`).
+  - Màn thu ngân gọn, hết cuộn ngang (HIS_FE `f12c2df`).
+- **Test Chrome:**
+  - Mở lại XQ 187 từ D-CARE → sửa đề nghị → duyệt lại.
+  - SA 186 sửa + ký lại trên D-SONO.
+  - Cả 2 sinh PDF v2, về D-CARE; bệnh nhân lượt 3 mở được trong app.
+  - Bệnh nhân khác 403, URL bucket trần 403, link quá 5 phút 403 "Request has expired".
+  - Ảnh + log: `test-screenshots/2026-12-21-xem-phieu/`.
+- **MinIO:**
+  - Server 103.90.227.173:9005 dùng chung với dự án khác (bucket `edu` cũng đọc công khai).
+  - Bucket `his-dao-care` vẫn công khai (chưa đổi policy).
+  - Ảnh triệu chứng, tệp chat, giấy ra viện đối tác vẫn lưu ở bucket công khai: chờ quyết định chuyển sang bucket riêng tư.
