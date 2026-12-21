@@ -37,7 +37,8 @@ export interface DradsReadSessionRequest {
     role: string;
     academicTitle: string | null;
     degree: string | null;
-  };
+  };  /** Cơ sở D-CARE nơi chỉ định (header phiếu) */
+  facility?: { name: string | null; address: string | null; phone: string | null } | null;
 }
 
 export interface DradsReadSessionResponse {

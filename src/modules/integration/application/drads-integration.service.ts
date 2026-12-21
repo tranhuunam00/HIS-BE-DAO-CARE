@@ -38,6 +38,7 @@ import {
   DradsClient,
 } from '../infrastructure/drads/drads.client';
 import { verifySignature } from '../infrastructure/drads/drads-signature';
+import { buildDradsFacility } from '../domain/facility';
 import { pickAccessionNo } from '../domain/accession-no';
 
 /** Thứ tự trạng thái để không lùi trạng thái khi sự kiện đến không theo thứ tự. */
@@ -72,6 +73,11 @@ interface OrderItemContext {
   reason: string | null;
   branch_id: string | null;
   assessment: string | null;
+  branch_name: string | null;
+  branch_address_detail: string | null;
+  branch_district: string | null;
+  branch_province: string | null;
+  branch_hotline: string | null;
 }
 
 interface StaffContext {
@@ -205,6 +211,7 @@ export class DradsIntegrationService {
         academicTitle: staff.academic_title,
         degree: staff.degree,
       },
+      facility: buildDradsFacility(ctx),
     });
 
     if (!eo)
@@ -276,12 +283,15 @@ export class DradsIntegrationService {
               s.id AS service_id, s.code AS service_code, s.name AS service_name, s.category,
               p.patient_code, p.full_name AS patient_name, p.gender, p.dob::text AS dob, p.cccd, p.phone,
               v.reason, v.branch_id,
+              b.name AS branch_name, b.address_detail AS branch_address_detail,
+              b.district AS branch_district, b.province AS branch_province, b.hotline AS branch_hotline,
               (SELECT mr.assessment FROM his.medical_records mr WHERE mr.visit_id = o.visit_id LIMIT 1) AS assessment
          FROM his.order_items oi
          JOIN his.orders o ON o.id = oi.order_id
          JOIN his.services s ON s.id = oi.service_id
          JOIN his.patients p ON p.id = o.patient_id
          LEFT JOIN his.patient_visits v ON v.id = o.visit_id
+         LEFT JOIN his.branches b ON b.id = v.branch_id
         WHERE oi.id = $1`,
       [orderItemId],
     );
