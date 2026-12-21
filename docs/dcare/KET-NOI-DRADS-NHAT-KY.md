@@ -50,7 +50,7 @@ Trạng thái: ✅ xong · 🟡 đang làm · ⬜ chưa làm
 - **Cấu hình dev D-RADS** (script `setup-partner.cjs` trong scratchpad, không in khóa):
   - Đối tác `DCARE` id **5**, cơ sở mới "D-CARE (đối tác HIS)" id **666**, ánh xạ role `DOCTOR → 2 (Doctor)`, miễn gói.
   - `webhook_url` = `http://localhost:5000/api/v1/integrations/drads/webhook`, `web_return_url` = `http://localhost:5173/admin/billing/orders`.
-  - `.env` D-RADS thêm `PARTNER_WEB_URL=http://localhost:5174`. FE D-RADS chạy cổng 5174 vì 5173 là của D-CARE.
+  - `.env` D-RADS thêm `PARTNER_WEB_URL=http://localhost:5175`. FE D-RADS chạy cổng 5175 (5173 là D-CARE, 5174 là app-dao-care). Lúc test đầu cuối đã dùng 5174, sau đó chuyển sang 5175.
   - `.env` D-CARE thêm `DRADS_API_URL`, `DRADS_PARTNER_ID`, `DRADS_API_SECRET`, `DRADS_WEBHOOK_SECRET`.
 - **D-RADS FE (HomeCare, chưa commit):**
   - Trang `/sso` đổi mã rồi vào `/home/patients-diagnose/:caseId`.
@@ -84,7 +84,7 @@ Trạng thái: ✅ xong · 🟡 đang làm · ⬜ chưa làm
   - Sự kiện "Đang đọc" về D-CARE: dòng chỉ định thành `IN_PROGRESS`.
   - Trên D-RADS bấm LƯU (ĐỌC) → ĐỌC XONG → DUYỆT. Sự kiện `case.result_ready` về D-CARE: dòng chỉ định `COMPLETED`, `result_notes` = kết luận, `performed_by` = bác sĩ E2E, `external_order_results` bản 1 có mô tả, kết luận và người đọc.
   - Lỗi gặp và đã sửa:
-    - Thiếu CORS cho cổng 5174.
+    - Thiếu CORS cho cổng FE của D-RADS.
     - FE gọi trùng tiền tố `/api/api`.
     - Ca MỚI không có nút đọc.
     - Cơ sở đối tác chưa có mẫu in.
