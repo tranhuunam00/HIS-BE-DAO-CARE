@@ -16,6 +16,8 @@ Trạng thái: ✅ xong · 🟡 đang làm · ⬜ chưa làm
 | 8 | API [Đọc], webhook nhận sự kiện, cập nhật chỉ định | HIS-BE-DAO-CARE | ✅ |
 | 9 | Nút [Đọc] trên Worklist, xem kết quả, màn cấu hình ánh xạ | HIS_FE | ✅ |
 | 10 | Test đầu cuối trên Chrome thật | cả hai | 🟡 |
+| 11 | Chặng D-RADS ↔ D-SONO: mở một chạm, tự tạo hồ sơ D-SONO | Homecare_BE, HomeCare, DSONO | ✅ |
+| 12 | Test đủ vòng D-CARE → D-RADS → D-SONO → D-RADS → D-CARE | 3 phần mềm | ✅ |
 
 ## Nhật ký
 
@@ -97,3 +99,70 @@ Trạng thái: ✅ xong · 🟡 đang làm · ⬜ chưa làm
   - Test giao diện D-CARE (nút [Đọc] trên Worklist, màn Kết nối D-RADS) bằng tài khoản bác sĩ và admin thật. Chưa có tài khoản nhân viên test.
   - Ảnh DICOM: bác sĩ tải lên trong màn đọc. Chưa nối máy chụp gửi thẳng vào D-RADS.
   - `partners.api_secret` và `webhook_secret` đang lưu dạng chữ thường trong DB D-RADS (cần để ký HMAC). Nên mã hóa bằng khóa máy chủ trước khi lên production.
+
+### 21/12/2026 (chiều): thêm D-SONO vào vòng
+- Pull DSONO: repo thật nằm ở `D:/DSONO` (main `b2213e0`). `Desktop/HIS/DSONO` chỉ có vài tệp gốc và các worktree.
+- User chọn làm đăng nhập một chạm cho chặng D-RADS → D-SONO. Bác sĩ D-CARE trước đó không vào được D-SONO: D-SONO đòi email, mật khẩu và Mã D-SONO bên D-RADS, cộng với hồ sơ bác sĩ trong DB D-SONO.
+- **D-RADS (Homecare_BE):** migration `20261221000002-dsono-launch-codes.js` (đã chạy riêng). `DsonoSsoController` có 3 API: `launch` (JWT), `exchange` và `link-doctor` (khóa `x-dsono-secret`).
+- **D-RADS FE:** nút D-SONO xin mã rồi mở `?sso=`, qua hàm `openDsonoWithSso`. Hàm cũ `openDsonoForCase` giữ nguyên, test cũ vẫn đạt.
+- **D-SONO:**
+  - BE: `POST /api/auth/sso` (công khai, giới hạn tần suất như đăng nhập). Tự tạo bác sĩ trong transaction rồi báo `link-doctor`; lỗi thì rollback.
+  - FE: đọc `?sso=` (cả web và deep link), xóa khỏi URL, đăng nhập thay phiên cũ, kéo worklist toàn viện rồi mở thẳng ca. Lỗi thì hiện trên màn đăng nhập.
+- **Môi trường local cho D-SONO:**
+  - Docker Desktop không lên (engine không trả lời). Dùng Postgres 14 có sẵn trong WSL Ubuntu: DB `dsono_db`, user `dsono_user`, cổng 5432.
+  - Chạy `docker/init-db.sql`, rồi migration 001–031. Migration cũ cần vài dữ liệu mẫu chỉ có trên production: nguồn `HIS_VNPT`/`HIS_VIETTEL`/`HIS_FPT`, bác sĩ `BS_NAM`, phòng `ROOM_01..03`. Script nằm trong scratchpad, chỉ dùng cho DB local.
+  - `D:/DSONO/backend/.env` (gitignored): cổng 6001, `HOMECARE_API_URL=http://localhost:3001`, các khóa.
+  - FE D-SONO chạy cổng 6002 bằng vite config tạm (repo trỏ proxy về 5000, trùng D-CARE). FE D-RADS chạy cổng 5175 với `VITE_DSONO_URL=http://localhost:6002`.
+- **Test đủ vòng (Chrome thật, DB dev D-CARE và D-RADS, DB local D-SONO):**
+  1. Thêm tạm 1 dòng "Siêu âm bụng tổng quát" (đã thu tiền) vào `ORD261215-0029`. [Đọc] → D-RADS ca 180 (SACĐ / BUNG_SA), ca tự sang Đang đọc với bác sĩ D-CARE.
+  2. Link D-RADS → bấm D-SONO → D-SONO đã đăng nhập "BS. E2E Nguyễn Khám" không cần mật khẩu. D-SONO tự tạo bác sĩ `DS00006`, D-RADS ghi `dsono_doctor_code = DS00006`.
+  3. D-SONO khám: chọn "Gan nhiễm mỡ" → Ký trả kết quả → "Đã ký số và gửi kết quả về cổng HIS thành công".
+  4. D-RADS: ca 180 Đã duyệt, phiếu D-FORM v3 có kết luận "Hình ảnh gan nhiễm mỡ độ I.".
+  5. D-CARE: dòng chỉ định COMPLETED, ghi chú kết quả có KẾT LUẬN và ĐỀ NGHỊ, người thực hiện là bác sĩ D-CARE, lưu bản 1 có đủ mô tả từ D-SONO.
+  - Lỗi gặp và đã sửa: lần mở đầu D-SONO báo 404 vì ca chưa về worklist. Nay sau khi đăng nhập một chạm, D-SONO kéo worklist trước khi mở ca. Đã test lại với ca 181: mở thẳng màn khám, không lỗi.
+  - Kiểm tra từ chối: thiếu khóa 401, mã sai 401, chưa đăng nhập 401, liên kết bác sĩ không phải đối tác 403, mã sai dạng 400, ghi đè mã 409.
+  - Test: D-RADS BE 223/223, D-RADS FE (services) 11/11, D-SONO BE 324/324, D-SONO FE 74/74.
+  - **Đã dọn:**
+    - Xóa 2 dòng chỉ định tạm. `ORD261215-0029` còn 2 dòng như cũ, tổng tiền và trạng thái lượt khám không đổi.
+    - Xóa sự kiện đã nhận liên quan.
+    - D-RADS: xóa mềm ca 180, 181, phiếu 107 và sono_results 64; hủy liên kết ca.
+    - Giữ tài khoản D-RADS user 127 và hồ sơ D-SONO `DS00006` của bác sĩ E2E để dùng lại.
+    - DB D-SONO là DB local tạm, xóa được bất cứ lúc nào.
+
+### 21/12/2026 (rà soát lại code đồng bộ)
+- **D-CARE:**
+  - `applyCaseState`: lỗi giữa chừng rồi gửi lại thì kết quả vẫn ghi được vào chỉ định (trước đây bị kẹt vì trùng bản kết quả).
+  - Ngày sinh gửi sang D-RADS không còn lùi 1 ngày do múi giờ.
+  - Job đối soát hỏi lại cả ca đã duyệt mà chưa nhận được kết quả.
+- **D-RADS:**
+  - Hủy ca từ đối tác: xóa mềm ca trong cùng transaction, ca rời worklist D-RADS và D-SONO. Ca đã duyệt vẫn trả 409.
+  - Outbox: một ca lỗi không chặn các ca khác.
+  - `GET /api/dsono/worklist` trả thêm `dob` (YYYY-MM-DD).
+- **D-SONO:** bản vá `ket-noi-drads-tools/dsono-sua-loi-dong-bo.patch`, CHƯA áp vào `D:/DSONO`.
+  - Giới tính "Khác" không bị ghi thành "Nam"; dùng ngày sinh đầy đủ.
+  - Tự gửi lại kết quả đã ký nhưng D-RADS chưa nhận. Không ghi đè bản D-RADS đã duyệt với kết luận khác.
+- Chưa test lại trên trình duyệt: D-CARE BE/FE và D-RADS BE chưa chạy.
+
+### 21/12/2026 (chiều muộn): lượt test 3, bệnh nhân không CCCD, kèm soi UI
+- Chạy đủ luồng trên Chrome hiện màn hình ở E2E Cơ sở Cầu Giấy, bằng tài khoản E2E riêng. Chi tiết và bảng đạt/chưa đạt xem mục 2 của `BAN-GIAO-KET-NOI-DRADS-DSONO.md`.
+  - Lượt LK261221-0004: SA bụng (ca 186, qua D-SONO), XQ ngực (ca 187, duyệt trên D-RADS), SA tuyến giáp (ca 188, đã hủy).
+- **Lỗi mới gặp và đã sửa:**
+  - HIS_FE `417a556`:
+    - Form bệnh nhân bắt buộc CCCD.
+    - Điểm danh nháy "Sẵn sàng điểm danh".
+    - Cảnh báo CCCD bị cắt; icon cảnh báo trên nút "Xem".
+  - DSONO `cc2a83f`:
+    - Header phiếu theo phòng của ca.
+    - Ca đã ký hiện "Đã gửi HIS · Ký lại".
+  - homecare_fe `e43a0ba`: ngày sinh đầy đủ, lưới thông tin ca thẳng cột.
+  - app-dao-care `1db7996` (nhánh `fix/ket-qua-luong-3`): khung kết quả dịch vụ, nút 44px.
+- **Hủy dòng CĐHA đã mở D-SONO:** D-CARE → D-RADS (xóa mềm, `cancelled_at`) → D-SONO `cancelled`. Mất khoảng 1–2 phút.
+- **Test:**
+  - homecare_fe vitest 212 đạt, 2 bỏ qua; build OK.
+  - DSONO FE: vitest 81/81, tsc sạch, build OK.
+  - HIS_FE build OK; app-dao-care build OK.
+- **Khảo sát** cho bệnh nhân xem phiếu/ảnh D-RADS: `DE-XUAT-BENH-NHAN-XEM-PHIEU-DRADS.md` (chưa code).
+- **Sự cố môi trường:**
+  - DB D-CARE từ xa mất kết nối 2 lần, mỗi lần khoảng 10 phút.
+  - Dev server vite bị tắt, đã bật lại.
+

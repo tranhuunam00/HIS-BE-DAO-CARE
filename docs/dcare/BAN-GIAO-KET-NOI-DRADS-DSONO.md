@@ -58,15 +58,65 @@ Kết quả test (DB dev D-CARE `103.90.227.173:5435`, DB dev D-RADS `103.90.227
 - **Giữ lại để dùng tiếp:**
   - Bác sĩ E2E `E2EBS01` (D-CARE) = user D-RADS 127, bác sĩ 98 = D-SONO `DS00006`.
 
+### Lượt test 3 (21/12, chiều): bệnh nhân KHÔNG có CCCD, chạy trên Chrome hiện màn hình
+
+Chi nhánh E2E Cơ sở Cầu Giấy. Tài khoản E2E riêng: `e2e.letan`, `e2e.ketoan`, `e2e.bsmoi`; không dùng admin seed.
+Bệnh nhân BN-2026-0081 "E2E BỆNH NHÂN LUỒNG BA", lượt LK261221-0004, phiếu ORD261221-0004.
+Ảnh nằm ở `test-screenshots/2026-12-21-full-luong-3/`; ảnh trước/sau của các sửa UI nằm ở `ui/`.
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Điểm danh bác sĩ | Đạt. Đã sửa thêm: hết nháy "Sẵn sàng điểm danh" trước khi tải xong |
+| Tạo hồ sơ không CCCD | Lúc đầu chưa đạt (form bắt CCCD). Đã sửa: không bắt buộc |
+| [Đọc] SA → D-RADS ca 186 | Đạt: không 503, có cảnh báo thiếu CCCD (icon và tooltip) |
+| D-RADS hiện SĐT | Đạt |
+| D-SONO (SSO) | Đạt: ngày sinh đủ 20/07/1990, không tự gán máy, ký xong gửi HIS |
+| D-SONO header phiếu đúng cơ sở | Lúc đầu chưa đạt. Đã sửa: header theo phòng của ca |
+| Mở lại ca đã ký | Đạt: hiện báo cáo. Đã sửa thêm nút thành "Đã gửi HIS · Ký lại" |
+| [Đọc] XQ sau ca SA → ca 187 | Đạt: mở đúng ca XQ. Duyệt với mẫu "XQ ngực thẳng - viêm phế quản" |
+| Worklist | Đạt: mặc định "Tất cả", "Làm mới" nhận ngay kết quả SA và XQ |
+| Nhập KQ | Đạt: hộp tự đóng sau khi lưu |
+| Hoàn thành khám | Đạt: lượt khám chuyển COMPLETED |
+| Hủy dòng CĐHA đã mở D-SONO | Đạt: SA tuyến giáp, ca 188. D-CARE CANCELLED → D-RADS xóa mềm ca và đặt `cancelled_at` → D-SONO `cancelled`, mất khoảng 1–2 phút theo chu kỳ đồng bộ |
+| App 5174 (390px, 768px) | Đạt: hiện kết quả khám, XQ, SA; ẩn dòng đã hủy; không cuộn ngang |
+
+**Bảng trung gian sau test:**
+- D-CARE `external_orders`:
+  - `-2` (ca 186) và `-3` (ca 187): VERIFIED, mỗi ca 1 kết quả.
+  - `-4` (ca 188): CANCELLED, `cancel_pending=false`.
+- D-RADS:
+  - `partner_case_links` 8, 9, 10; link 10 có `cancelled_at`.
+  - Outbox 16–21 đều đã gửi.
+- D-SONO:
+  - Đơn 186: completed, báo cáo synced, `his_sync_logs` synced.
+  - Đơn 188: cancelled.
+
+**Sửa UI trong lượt này** (ảnh ở `ui/`):
+1. Worklist: chữ "Chưa có CCCD" bị cắt chung với họ tên dài. Đã chuyển xuống đầu dòng mã lượt (01).
+2. D-SONO: header phiếu in lấy sai cơ sở (02).
+3. Worklist: nút "Xem" của ca đã duyệt vẫn còn icon cảnh báo CCCD, và có dấu "—" thừa. Đã bỏ cả hai (03).
+4. App: khung kết quả dịch vụ bị bóp. Tên dịch vụ còn một chữ mỗi dòng, kết quả in đậm căn phải và mất xuống dòng. Đã xếp dọc và giữ xuống dòng (04).
+5. App: nút icon và tab lọc cao 40–42px. Đã nâng lên 44px (05).
+6. D-RADS: lưới thông tin ca lệch cột và chỉ hiện năm sinh. Đã đổi thành 4 cột đều nhau, hiện ngày sinh dd/mm/yyyy (06).
+7. D-SONO: ca đã ký vẫn hiện nút "Ký trả kết quả" (07).
+
+**Sự cố môi trường:**
+- DB D-CARE từ xa (103.90.227.173:5435) hai lần mất kết nối khoảng 10 phút (EHOSTUNREACH, Connection terminated) rồi tự lên lại.
+- Các dev server vite (5173, 5174, 5175, 6002) bị tắt giữa chừng. Đã bật lại.
+- **Chưa soi được màn Bệnh án** vì DB chập chờn làm phiên đăng nhập bị đá ra.
+
+**Dữ liệu của phiên khác:** lượt LK261221-0003 (W003, BN-2026-0080) do phiên khác tạo. Tôi không đụng vào.
+
 ## 3. Trạng thái code (CHƯA push, CHƯA merge main)
 
-| Repo | Nhánh | Đã commit | Chưa commit (cần commit) |
+| Repo | Nhánh | Commit (mới nhất trước) | Ghi chú |
 |---|---|---|---|
-| HIS-BE-DAO-CARE | `feat/ket-noi-drads` | `cc46510`, `7ebdb77` | `docs/dcare/*` (log, hợp đồng, bàn giao, `ket-noi-drads-tools/`); `src/main.ts` và `billing.module.ts` (đã bỏ phần format thừa, chỉ còn thay đổi thật so với main) |
-| HIS_FE | `feat/ket-noi-drads` | `9b6a306` | — |
-| Homecare_BE | `feat/ket-noi-drads` | `e26827d` | Chặng D-SONO: `migrations/20261221000002-dsono-launch-codes.js`, `src/modules/dsono/dsono-sso.*`, `dsono.module.ts`, `app.module.ts`; `bootstrap.ts` (đã bỏ phần format thừa); docs |
-| HomeCare | `feat/ket-noi-drads` | `d3df6dc` | `dsonoLink.js` (`openDsonoWithSso`) và 3 trang dùng nút D-SONO |
-| DSONO (`D:/DSONO`) | **đang ở `main`**, chưa tạo nhánh | — | `backend`: `/api/auth/sso`, client đổi mã và liên kết, public route, giới hạn tần suất. `frontend`: `services/ssoLogin.ts`, `App.tsx`, `LoginView.tsx`. Nên tạo nhánh `feat/sso-tu-drads` rồi mới commit. |
+| HIS-BE-DAO-CARE | `feat/ket-noi-drads` | commit docs lượt 3, `e04f75f`, `7ebdb77`, `cc46510` | `docs/dcare/ket-noi-drads-tools/` CỐ Ý không commit: script có thông tin kết nối DB dev |
+| HIS_FE | `feat/ket-noi-drads` | `417a556`, `ec270df`, `9b6a306` | — |
+| Homecare_BE | `feat/ket-noi-drads` | `face441`, `e26827d` | — |
+| HomeCare (homecare_fe) | `feat/ket-noi-drads` | `e43a0ba`, `f38e4d9`, `d3df6dc` | — |
+| app-dao-care | `fix/ket-qua-luong-3` (tách từ `main` `dcbe0ba`) | `1db7996` | — |
+| DSONO (`D:/DSONO`) | `feat/sso-tu-drads` | `cc2a83f`, `1f9ab5e` | Đã áp các sửa của bản vá `dsono-sua-loi-dong-bo.patch` |
 
 - Lưu ý khi commit: chỉ chạy `eslint --fix` trên **file mình sửa**. Chạy cả thư mục sẽ format lại file khác (đã gặp và đã dọn ở `bootstrap.ts`, `main.ts`, `billing.module.ts`).
 - Kiểm `git diff main` trước khi commit.
@@ -99,7 +149,7 @@ Kết quả test (DB dev D-CARE `103.90.227.173:5435`, DB dev D-RADS `103.90.227
 |---|---|---|
 | D-CARE BE | 5000 | `npm run build && node dist/main.js` |
 | D-CARE FE (HIS_FE) | 5173 | `npm run dev` |
-| app-dao-care | 5174 | (không dùng trong test này) |
+| app-dao-care | 5174 | `npx vite --strictPort` (app bệnh nhân; mật khẩu app BN test lưu ở `test-screenshots/test-accounts.env`) |
 | D-RADS BE | 3001 | `npm run build && node dist/src/main.js` |
 | D-RADS FE | 5175 | `VITE_DSONO_URL=http://localhost:6002 npx vite --port 5175 --strictPort` |
 | D-SONO BE | 6001 | `cd D:/DSONO/backend && npx tsx src/index.ts` |
@@ -129,13 +179,21 @@ Kết quả test (DB dev D-CARE `103.90.227.173:5435`, DB dev D-RADS `103.90.227
 
 ## 6. Việc còn lại / cần user quyết
 
-1. **Test giao diện D-CARE bằng tài khoản nhân viên thật** (bác sĩ và admin): nút [Đọc]/[Xem] trên Worklist, màn "Cấu hình → Kết nối D-RADS". Phần này chưa test được vì không có tài khoản.
-2. Commit phần còn lại (mục 3). Tạo nhánh cho DSONO. Hỏi user trước khi push hoặc merge.
-3. Ảnh DICOM: bác sĩ đang tải lên trong màn đọc. Chưa nối máy chụp gửi thẳng vào D-RADS.
-4. Trước production:
-   - Mã hóa `partners.api_secret` / `webhook_secret` (đang lưu dạng chữ thường để ký HMAC).
+1. **Push/merge:** chưa push, chưa merge repo nào. Phải hỏi user trước.
+2. **D-SONO `frontend/src/App.tsx` khoảng 1203 dòng**, vượt giới hạn 500 dòng của skill.md. Chưa tách theo yêu cầu, cần một đợt refactor riêng.
+3. **Bệnh nhân xem phiếu PDF / ảnh D-RADS:** xem đề xuất `DE-XUAT-BENH-NHAN-XEM-PHIEU-DRADS.md`. Khuyên dùng: D-RADS tạo PDF khi duyệt, D-CARE kéo bản sao về MinIO private, app xem qua API có kiểm quyền.
+4. **Bảo mật MinIO D-CARE:** bucket `his-dao-care` đang để policy công khai đọc. Phải đóng trước khi lưu file y tế.
+5. **UI còn thấy nhưng chưa sửa** (nhỏ, hoặc cần quyết định nghiệp vụ):
+   - Màn thu ngân có khoảng trắng lớn.
+   - Phiếu D-SONO: "Thời gian thực hiện" là giờ mở phiếu chứ không phải giờ khám; địa chỉ/ĐT ở header vẫn là giá trị mẫu của cơ sở 666.
+   - D-RADS: ca SA chưa chọn mẫu vẫn hiện sẵn các dòng mô tả XQ phổi (mặc định cũ).
+   - App: dòng "· Chủ hộ, 36 tuổi" bị xuống dòng khi tên dài.
+   - Màn Bệnh án chưa soi (DB chập chờn).
+6. **Lint:** HIS_FE và homecare_fe còn lỗi eslint có sẵn (react-hooks, biến không dùng) ở các file đã chạm. Đây không phải dòng tôi sửa.
+7. Ảnh DICOM: bác sĩ vẫn tải lên trong màn đọc. Chưa nối máy chụp gửi thẳng vào D-RADS.
+8. Trước production:
+   - Mã hóa `partners.api_secret` / `webhook_secret`.
    - Đặt URL thật cho `PARTNER_WEB_URL`, `webhook_url`, `VITE_DSONO_URL`, `HOMECARE_API_URL`.
    - Tạo mẫu in cho cơ sở đối tác trên D-RADS production.
-5. Lỗ hổng có sẵn, chưa sửa: `POST /api/partners/verify-token-3rd` của D-RADS không kiểm tra đối tác gọi đến.
-6. Migration D-SONO không chạy được trên DB trống (mục 4).
-7. Đăng nhập thường của D-SONO (email + mật khẩu) cũng có lỗi mở ca lần đầu khi ca chưa về worklist. Tôi chỉ sửa ở đường đăng nhập một chạm.
+9. Lỗ hổng có sẵn, chưa sửa: `POST /api/partners/verify-token-3rd` của D-RADS không kiểm tra đối tác gọi đến.
+10. Đăng nhập thường của D-SONO (email + mật khẩu) vẫn lỗi mở ca lần đầu khi ca chưa về worklist. Mới sửa ở đường đăng nhập một chạm.
