@@ -21,7 +21,8 @@ import {
   CompletePatientUseCase,
   GetVisitServicesUseCase,
 } from '../../../application/use-cases/patient-visit.use-cases';
-import { CheckInDto, UpdateVitalSignsDto, TransferRoomDto, PatientVisitResponseDto, VisitServicesResponseDto } from '../../../application/dtos/patient-visit.dto';
+import { CheckInDto, UpdateVitalSignsDto, TransferRoomDto, PatientVisitResponseDto, VisitServicesResponseDto, ReportPdfLinkResponseDto } from '../../../application/dtos/patient-visit.dto';
+import { VisitReportDocumentService } from '../../../infrastructure/services/visit-report-document.service';
 import { CreateAuditLogUseCase } from '../../../../auth/application/use-cases/create-audit-log.use-case';
 import { RoomOrmEntity } from '../../../../org/infrastructure/database/room.entity';
 import { StaffOrmEntity } from '../../../../org/infrastructure/database/staff.entity';
@@ -45,6 +46,7 @@ export class PatientVisitController {
     private readonly dataSource: DataSource,
     private readonly patientAccess: PatientAccessService,
     private readonly getVisitServicesUseCase: GetVisitServicesUseCase,
+    private readonly reportDocuments: VisitReportDocumentService,
   ) {}
 
   @Get()
@@ -104,7 +106,40 @@ export class PatientVisitController {
   async getServices(@CurrentUser() user: RequestUser, @Param('id') id: string): Promise<VisitServicesResponseDto> {
     const patientId = await this.getVisitServicesUseCase.getVisitPatientId(id);
     await this.patientAccess.assertCanAccessPatient(user, patientId);
-    return await this.getVisitServicesUseCase.execute(id);
+    const result = await this.getVisitServicesUseCase.execute(id);
+    const withReport = await this.reportDocuments.itemIdsWithReport(id);
+    result.items = result.items.map((item) => ({
+      ...item,
+      hasReportPdf: withReport.has(item.id),
+    }));
+    return result;
+  }
+
+  @Get(':id/services/:itemId/report-pdf')
+  @RequirePermissions(PERMISSIONS.VISIT_READ)
+  @ApiOperation({
+    summary:
+      'Link xem phiếu kết quả PDF của 1 dịch vụ (bệnh nhân chỉ xem lượt khám của mình)',
+    description:
+      'Tệp ở bucket riêng tư; trả link tạm hết hạn sau 5 phút. Mỗi lần mở cần gọi lại để kiểm quyền.',
+  })
+  @ApiResponse({ status: 200, type: ReportPdfLinkResponseDto })
+  @ApiResponse({
+    status: 403,
+    description: 'Lượt khám không thuộc bệnh nhân của tài khoản',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Không có lượt khám / dịch vụ chưa có phiếu PDF',
+  })
+  async getReportPdf(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Param('itemId') itemId: string,
+  ): Promise<ReportPdfLinkResponseDto> {
+    const patientId = await this.getVisitServicesUseCase.getVisitPatientId(id);
+    await this.patientAccess.assertCanAccessPatient(user, patientId);
+    return this.reportDocuments.getReportLink(id, itemId);
   }
 
   @Post('check-in')

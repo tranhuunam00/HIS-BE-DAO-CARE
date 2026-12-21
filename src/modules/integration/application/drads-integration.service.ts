@@ -39,6 +39,7 @@ import {
 } from '../infrastructure/drads/drads.client';
 import { verifySignature } from '../infrastructure/drads/drads-signature';
 import { buildDradsFacility } from '../domain/facility';
+import { DradsAttachmentService } from './drads-attachment.service';
 import { pickAccessionNo } from '../domain/accession-no';
 
 /** Thứ tự trạng thái để không lùi trạng thái khi sự kiện đến không theo thứ tự. */
@@ -128,6 +129,7 @@ export class DradsIntegrationService {
     private readonly inbound: Repository<IntegrationInboundEventOrmEntity>,
     private readonly client: DradsClient,
     private readonly updateOrderItem: UpdateOrderItemUseCase,
+    private readonly attachments: DradsAttachmentService,
   ) {}
 
   // ───────────── [Đọc]: mở D-RADS cho bác sĩ
@@ -461,6 +463,8 @@ export class DradsIntegrationService {
           raw: { ...result },
         }),
       );
+      // Phiếu PDF của phiên bản này -> bucket riêng tư (lỗi thì ném để D-RADS gửi lại sự kiện)
+      await this.attachments.syncFromResult(eo, result);
       eo.resultVersion = result.version;
       if (item.status !== ORDER_ITEM_STATUS.CANCELLED) {
         await this.writeResult(item, result);

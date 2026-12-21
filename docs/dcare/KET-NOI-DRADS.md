@@ -74,8 +74,13 @@ D-CARE (bác sĩ đã đăng nhập D-CARE)                 D-RADS
 | `staff.fullName` | `staff.full_name` | `doctors.full_name` | ✔ | |
 | `staff.role` | `staff.title` | `partner_role_mappings.external_role` → role D-RADS | ✔ | Hiện chỉ cho `DOCTOR` |
 | `staff.academicTitle`, `staff.degree` | `staff.academic_title`, `staff.degree` | `doctors.academic_title`, `doctors.degree` | | Hiển thị trên phiếu kết quả |
+| `facility.name` | `branches.name` (chi nhánh của lượt khám) | (đối soát) | | Cơ sở chỉ định |
+| `facility.address` | `branches.address_detail`, `district`, `province` (ghép, bỏ phần trống) | `clinics.address` của phòng khám đối tác, **chỉ khi đang trống** | | Header phiếu D-RADS/D-SONO in địa chỉ thật. Tối đa 500 ký tự |
+| `facility.phone` | `branches.hotline` | `clinics.phone_number`, **chỉ khi đang trống** | | Tối đa 50 ký tự |
 
-**Không gửi:** số điện thoại, địa chỉ, email bệnh nhân, tiền sử, giá dịch vụ, thông tin thanh toán.
+Giới hạn hiện tại: mọi chi nhánh D-CARE dùng chung một phòng khám D-RADS (`partners.default_clinic_id`), nên header phiếu theo phòng khám đó (lấy cơ sở gửi đầu tiên; sửa tay ở D-RADS nếu cần).
+
+**Không gửi:** địa chỉ, email bệnh nhân, tiền sử, giá dịch vụ, thông tin thanh toán.
 
 **D-RADS trả về:**
 
@@ -97,6 +102,13 @@ Ca đã duyệt (`VERIFIED`) thì không hủy được: trả `409` kèm mã `C
 ### 3.3. D-CARE → D-RADS: hỏi lại trạng thái (`GET /api/partner/v1/cases/{externalOrderId}`)
 
 Dùng cho job đối soát. Trả về giống `data` của sự kiện ở mục 3.4.
+
+### 3.3a. D-CARE → D-RADS: tải phiếu kết quả PDF (`GET /api/partner/v1/cases/{externalOrderId}/report.pdf?version=N`)
+
+- Ký HMAC như mọi API đối tác; **chữ ký tính trên path không kèm query** (`/api/partner/v1/cases/{externalOrderId}/report.pdf`).
+- Trả bytes `application/pdf` (không bọc JSON), header `X-Content-SHA256`. Bỏ `version` = bản mới nhất.
+- Chỉ tải được ca của chính đối tác; chưa có phiếu / sai phiên bản: `404 REPORT_NOT_FOUND`.
+- D-RADS sinh phiếu khi ca được duyệt, mỗi phiên bản kết quả một tệp (bảng `partner_case_reports`); nội dung giống kết quả chữ (ca siêu âm lấy từ D-SONO), header theo phòng khám (tên, địa chỉ, SĐT).
 
 ### 3.3b. D-CARE → D-RADS: danh mục mã (`GET /api/partner/v1/catalog`)
 
@@ -126,13 +138,24 @@ Trả `{ templateServices: [{ code, name, examParts: [{ code, name }] }] }`. Mà
 | `doctor.fullName`, `doctor.academicTitle`, `doctor.degree` | `doctors` | `external_order_results.reader` (jsonb) |
 | `doctor.externalUserCode` | `partner_user_links.external_user_code` | `order_items.performed_by_id` (tra lại `staff`) |
 | `approvedAt` | thời điểm duyệt | `external_order_results.approved_at` |
+| `attachments[]` | `partner_case_reports` (phiếu PDF của đúng `version`) | `external_order_attachments` + tệp ở bucket MinIO **riêng tư** |
+
+`data.result.attachments[]` (rỗng nếu D-RADS chưa sinh được phiếu; bản cũ không có trường này):
+
+| Trường | Ghi chú |
+|---|---|
+| `kind` | `REPORT_PDF` |
+| `version` | Trùng `data.result.version` |
+| `contentType` | `application/pdf` |
+| `sha256`, `byteSize` | D-CARE kiểm tệp tải về phải khớp, không khớp thì báo lỗi để D-RADS gửi lại |
+| `path` | Đường dẫn tải ở mục 3.3a (có `?version=N`) |
 
 D-CARE xử lý từng loại sự kiện:
 
 | Sự kiện | Việc D-CARE làm |
 |---|---|
 | `IN_PROCESSING` trở lên | `order_items.status = IN_PROGRESS` (nếu đang `PENDING`) |
-| `case.result_ready` | `order_items.status = COMPLETED`, `result_status = COMPLETED`, `result_notes = kết luận`; lượt khám tự chuyển trạng thái như khi nhập tay |
+| `case.result_ready` | `order_items.status = COMPLETED`, `result_status = COMPLETED`, `result_notes = kết luận`; lượt khám tự chuyển trạng thái như khi nhập tay. Có `attachments` thì tải phiếu PDF (mục 3.3a) vào bucket riêng tư, ghi `external_order_attachments`; tải lỗi thì trả lỗi để D-RADS gửi lại (phiên bản chỉ được chốt khi tải xong) |
 | `case.cancelled` | Chỉ ghi nhận vào `external_orders`, không tự hủy chỉ định bên D-CARE |
 
 ## 4. Bảng dữ liệu mỗi bên
@@ -146,6 +169,7 @@ D-CARE xử lý từng loại sự kiện:
 | `partner_user_links` | mới | `partner_id`, `external_user_code`, `user_id`, `last_login_at`, unique (`partner_id`, `external_user_code`) |
 | `partner_case_links` | mới | `partner_id`, `external_order_id`, `patient_diagnose_id`, `last_sent_status`, `last_result_hash`, `result_version`, `cancelled_at`, unique (`partner_id`, `external_order_id`) |
 | `sso_launch_codes` | mới | `code_hash`, `partner_id`, `user_id`, `patient_diagnose_id`, `expires_at`, `used_at` |
+| `partner_case_reports` | mới | `case_link_id`, `version`, `content_type`, `sha256`, `byte_size`, `content` (bytea), unique (`case_link_id`, `version`) |
 | `partner_outbox` | mới | `event_id`, `partner_id`, `type`, `payload`, `attempts`, `next_retry_at`, `delivered_at`, `last_error` |
 | `users.email`, `patient_diagnose.CCCD` | bỏ bắt buộc | Chỉ để trống được với dữ liệu từ đối tác |
 
@@ -158,6 +182,7 @@ D-CARE xử lý từng loại sự kiện:
 | `external_orders` | `system_code`, `order_item_id`, `external_case_id`, `accession_no`, `external_status`, `last_launched_by_staff_id`, `result_version`, `last_error`, `cancel_pending`, unique (`system_code`, `order_item_id`) |
 | `external_order_results` | `external_order_id`, `version`, `findings_text`, `conclusion`, `recommendation`, `reader` (jsonb), `approved_at`, `raw` (jsonb), unique (`external_order_id`, `version`) |
 | `integration_inbound_events` | `event_id` (unique), `system_code`, `type`, `received_at`, `payload` |
+| `external_order_attachments` | `external_order_id`, `result_version`, `kind`, `content_type`, `sha256`, `byte_size`, `storage_key` (khoá trong bucket riêng tư, không phải URL), unique (`external_order_id`, `result_version`, `kind`) |
 
 ## 4b. API nội bộ D-CARE (portal)
 
@@ -166,13 +191,15 @@ D-CARE xử lý từng loại sự kiện:
 | `POST /api/v1/integrations/drads/order-items/{id}/read-session` | `order:write` + chức danh `DOCTOR` | Trả `launchUrl` để mở tab D-RADS |
 | `GET /api/v1/integrations/drads/order-items?ids=…&branchId=…` | `order:read` | `{ enabled, items: [{ orderItemId, accessionNo, externalStatus, result, lastError }] }` |
 | `POST /api/v1/integrations/drads/webhook` | chữ ký HMAC | D-RADS gọi về |
+| `GET /api/v1/visits/{visitId}/services` | `visit:read`; bệnh nhân chỉ lượt khám của mình | Mỗi dòng có `hasReportPdf` |
+| `GET /api/v1/visits/{visitId}/services/{itemId}/report-pdf` | `visit:read`; bệnh nhân chỉ lượt khám của mình (403 nếu không phải) | `{ url, version, expiresAt }`: link MinIO ký tạm **5 phút**; mỗi lần mở gọi lại để kiểm quyền. App 5174: nút "Xem phiếu kết quả" |
 | `GET/PUT /api/v1/integrations/drads/config`, `GET config/catalog`, `GET/PUT/DELETE config/service-mappings/{serviceId}` | `org:read` / `org:write` | Màn "Kết nối D-RADS" |
 
 ## 5. Biến môi trường
 
 | Bên | Biến |
 |---|---|
-| D-CARE | `DRADS_API_URL`, `DRADS_PARTNER_ID`, `DRADS_API_SECRET`, `DRADS_WEBHOOK_SECRET` |
+| D-CARE | `DRADS_API_URL`, `DRADS_PARTNER_ID`, `DRADS_API_SECRET`, `DRADS_WEBHOOK_SECRET`, `MINIO_PRIVATE_BUCKET_NAME` (bucket riêng tư cho phiếu PDF, mặc định `<MINIO_BUCKET_NAME>-private`; tự tạo, không gắn policy công khai) |
 | D-RADS | `PARTNER_WEB_URL` (địa chỉ web D-RADS để tạo `launchUrl`), `PARTNER_OUTBOX_INTERVAL_MS` (mặc định 20000) |
 
 ## 5b. Các bước đưa một HIS đối tác vào D-RADS

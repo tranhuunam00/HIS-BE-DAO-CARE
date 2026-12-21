@@ -1,7 +1,9 @@
 import { DradsIntegrationService } from '../drads-integration.service';
 
 /** DB giả lập: unique (external_order_id, version) như migration AddExternalIntegrations. */
-function setup(opts: { failFirstWrite?: boolean; dob?: string | null } = {}) {
+function setup(
+  opts: { failFirstWrite?: boolean; failFirstAttachment?: boolean; dob?: string | null } = {},
+) {
   const eo: Record<string, unknown> = {
     id: 'eo1',
     orderItemId: 'it1',
@@ -71,6 +73,16 @@ function setup(opts: { failFirstWrite?: boolean; dob?: string | null } = {}) {
       return Promise.resolve({ caseId: 1, status: 'IN_PROCESSING' });
     },
   };
+  let failAttachment = !!opts.failFirstAttachment;
+  const attachments = {
+    syncFromResult: jest.fn(() => {
+      if (failAttachment) {
+        failAttachment = false;
+        return Promise.reject(new Error('D-RADS không trả phiếu PDF'));
+      }
+      return Promise.resolve(1);
+    }),
+  };
   const service = new DradsIntegrationService(
     db as any,
     { findOne: () => Promise.resolve({ isEnabled: true }) } as any,
@@ -83,8 +95,9 @@ function setup(opts: { failFirstWrite?: boolean; dob?: string | null } = {}) {
     {} as any,
     client as any,
     updateOrderItem as any,
+    attachments as any,
   );
-  return { service, eo, rows, updates, sent };
+  return { service, eo, rows, updates, sent, attachments };
 }
 
 const verified: any = {
@@ -113,6 +126,15 @@ describe('applyCaseState', () => {
     expect(updates).toHaveLength(1);
     expect(updates[0][2]).toMatchObject({ status: 'COMPLETED' });
     expect(eo).toMatchObject({ resultVersion: 1, externalStatus: 'VERIFIED' });
+  });
+
+  it('tải phiếu PDF lỗi: chưa chốt phiên bản, lần gửi lại tải tiếp', async () => {
+    const { service, eo, attachments } = setup({ failFirstAttachment: true });
+    await expect(service.applyCaseState(verified)).rejects.toThrow('phiếu PDF');
+    expect(eo.resultVersion).toBe(0);
+    await expect(service.applyCaseState(verified)).resolves.toBe(true);
+    expect(attachments.syncFromResult).toHaveBeenCalledTimes(2);
+    expect(eo.resultVersion).toBe(1);
   });
 
   it('nhận lại đúng bản đã xử lý xong: không ghi lần nữa', async () => {

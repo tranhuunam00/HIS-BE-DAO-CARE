@@ -11,6 +11,8 @@ import {
 import { DradsClient } from '../../infrastructure/drads/drads.client';
 import { DradsIntegrationService } from '../../application/drads-integration.service';
 import { DradsSyncService } from '../../application/drads-sync.service';
+import { DradsAttachmentService } from '../../application/drads-attachment.service';
+import { StorageService } from '../../../medical/infrastructure/storage/storage.service';
 import { IntegrationConfigService } from '../../application/integration-config.service';
 import {
   DradsConfigController,
@@ -33,6 +35,8 @@ import {
   providers: [
     DradsClient,
     DradsIntegrationService,
+    DradsAttachmentService,
+    StorageService,
     DradsSyncService,
     IntegrationConfigService,
   ],

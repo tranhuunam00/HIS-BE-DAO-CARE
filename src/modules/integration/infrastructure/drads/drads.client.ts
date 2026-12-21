@@ -37,8 +37,13 @@ export interface DradsReadSessionRequest {
     role: string;
     academicTitle: string | null;
     degree: string | null;
-  };  /** Cơ sở D-CARE nơi chỉ định (header phiếu) */
-  facility?: { name: string | null; address: string | null; phone: string | null } | null;
+  };
+  /** Cơ sở D-CARE nơi chỉ định (header phiếu) */
+  facility?: {
+    name: string | null;
+    address: string | null;
+    phone: string | null;
+  } | null;
 }
 
 export interface DradsReadSessionResponse {
@@ -61,6 +66,18 @@ export interface DradsCaseResult {
     externalUserCode: string | null;
   } | null;
   approvedAt: string | null;
+  /** Tệp đính kèm theo phiên bản (phiếu PDF); D-RADS cũ không gửi */
+  attachments?: DradsResultAttachment[];
+}
+
+export interface DradsResultAttachment {
+  kind: string;
+  version: number;
+  contentType: string;
+  sha256: string;
+  byteSize: number;
+  /** Đường dẫn trên máy chủ D-RADS (có ?version=) */
+  path: string;
 }
 
 export interface DradsCaseState {
@@ -123,6 +140,46 @@ export class DradsClient {
       DRADS_PATHS.CANCEL(externalOrderId),
       { reason },
     );
+  }
+
+  /**
+   * Tải tệp đính kèm (phiếu PDF) theo đường dẫn D-RADS báo. Chữ ký HMAC tính trên phần path
+   * không kèm query (giống cách D-RADS kiểm).
+   */
+  async download(pathWithQuery: string): Promise<Buffer> {
+    const { baseUrl, partnerId, secret, ok } = this.config;
+    if (!ok)
+      throw new ServiceUnavailableException(
+        INTEGRATION_MESSAGES.NOT_CONFIGURED,
+      );
+    const timestamp = String(Date.now());
+    const signPath = pathWithQuery.split('?')[0];
+    let res: Response;
+    try {
+      res = await fetch(`${baseUrl}${pathWithQuery}`, {
+        method: 'GET',
+        headers: {
+          [DRADS_HEADERS.PARTNER_ID]: partnerId,
+          [DRADS_HEADERS.TIMESTAMP]: timestamp,
+          [DRADS_HEADERS.SIGNATURE]: signRequest(
+            secret,
+            timestamp,
+            'GET',
+            signPath,
+            '',
+          ),
+        },
+        signal: AbortSignal.timeout(DRADS_REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      throw new ServiceUnavailableException(INTEGRATION_MESSAGES.UNREACHABLE);
+    }
+    if (!res.ok)
+      throw new HttpException(
+        `D-RADS: tải tệp lỗi HTTP ${res.status}`,
+        res.status >= 500 ? HttpStatus.SERVICE_UNAVAILABLE : res.status,
+      );
+    return Buffer.from(await res.arrayBuffer());
   }
 
   private async request<T>(

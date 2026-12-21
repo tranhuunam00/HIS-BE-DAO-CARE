@@ -22,6 +22,8 @@ import { RoomOrmEntity } from '../../../org/infrastructure/database/room.entity'
 import { RoomServiceCapabilityOrmEntity } from '../../../org/infrastructure/database/room-service-capability.entity';
 import { BillingModule } from '../../../billing/presentation/http/billing.module';
 import { PatientAccessService } from '../../infrastructure/services/patient-access.service';
+import { VisitReportDocumentService } from '../../infrastructure/services/visit-report-document.service';
+import { StorageService } from '../../../medical/infrastructure/storage/storage.service';
 
 @Module({
   imports: [
@@ -78,6 +80,8 @@ import { PatientAccessService } from '../../infrastructure/services/patient-acce
     CompletePatientUseCase,
     GetVisitServicesUseCase,
     PatientAccessService,
+    VisitReportDocumentService,
+    StorageService,
   ],
   exports: [
     IPatientRepositoryToken,

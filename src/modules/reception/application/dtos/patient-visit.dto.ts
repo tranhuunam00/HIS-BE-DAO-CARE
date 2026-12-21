@@ -257,6 +257,14 @@ export class VisitServiceItemDto {
   @ApiProperty({ description: 'NONE | PENDING | COMPLETED' }) resultStatus: string;
   @ApiProperty({ nullable: true, description: 'Chỉ có khi kết quả đã hoàn tất' }) resultNotes: string | null;
   @ApiProperty({ nullable: true, description: 'Họ tên người thực hiện' }) performedByName: string | null;
+  @ApiProperty({ required: false, description: 'Có phiếu kết quả PDF (lấy link qua GET /visits/:id/services/:itemId/report-pdf)' })
+  hasReportPdf?: boolean;
+}
+
+export class ReportPdfLinkResponseDto {
+  @ApiProperty({ description: 'Link tải tạm (hết hạn sau 5 phút)' }) url: string;
+  @ApiProperty({ description: 'Phiên bản kết quả' }) version: number;
+  @ApiProperty({ description: 'Thời điểm link hết hạn (ISO)' }) expiresAt: string;
 }
 
 export class VisitServicesResponseDto {

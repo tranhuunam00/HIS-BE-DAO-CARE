@@ -33,7 +33,17 @@ export const DRADS_PATHS = {
     `/api/partner/v1/cases/${encodeURIComponent(externalOrderId)}`,
   CANCEL: (externalOrderId: string) =>
     `/api/partner/v1/cases/${encodeURIComponent(externalOrderId)}/cancel`,
+  /** Tiền tố hợp lệ của đường dẫn tải phiếu PDF D-RADS báo trong result_ready */
+  CASES_PREFIX: '/api/partner/v1/cases/',
 } as const;
+
+/** Tệp đính kèm kết quả D-RADS */
+export const DRADS_ATTACHMENT_KIND = { REPORT_PDF: 'REPORT_PDF' } as const;
+export const DRADS_REPORT_CONTENT_TYPE = 'application/pdf';
+/** Giới hạn kích thước phiếu PDF tải về (chặn tệp bất thường) */
+export const DRADS_REPORT_MAX_BYTES = 20 * 1024 * 1024;
+/** Thư mục trong bucket riêng tư chứa phiếu kết quả D-RADS */
+export const DRADS_REPORT_STORAGE_PREFIX = 'drads-reports';
 
 export const SIGNATURE_MAX_SKEW_MS = 5 * 60 * 1000;
 export const DRADS_REQUEST_TIMEOUT_MS = 10_000;
