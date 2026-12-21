@@ -544,42 +544,64 @@ export class RealtimeService {
     return this.fcmPush.getStatus();
   }
 
+  private async syncDoctorFiveStarRate(doctorId: string | null | undefined): Promise<void> {
+    if (!doctorId) return;
+    try {
+      const summary = await this.getRatingSummary(doctorId);
+      if (summary.total > 0) {
+        await this.dataSource.query(
+          `INSERT INTO "his"."staff_public_profiles" ("staff_id", "five_star_rate", "updated_at")
+           VALUES ($1, $2, NOW())
+           ON CONFLICT ("staff_id") DO UPDATE SET "five_star_rate" = EXCLUDED."five_star_rate", "updated_at" = NOW()`,
+          [doctorId, summary.fiveStarRate],
+        );
+      }
+    } catch {
+      /* không làm gián đoạn phản hồi đánh giá nếu đồng bộ bảng hồ sơ lỗi */
+    }
+  }
+
   async submitRating(
     user: RequestUser,
     dto: SubmitConsultationRatingDto,
   ): Promise<ConsultationRatingOrmEntity> {
     await this.patientAccess.assertCanAccessPatient(user, dto.patientId);
     const repo = this.dataSource.getRepository(ConsultationRatingOrmEntity);
+    let saved: ConsultationRatingOrmEntity | null = null;
     if (dto.telehealthSessionId) {
       const existing = await repo.findOneBy({ telehealthSessionId: dto.telehealthSessionId });
       if (existing) {
         existing.rating = dto.rating;
         existing.tags = dto.tags ?? [];
         existing.comment = dto.comment?.trim() || null;
-        return repo.save(existing);
+        saved = await repo.save(existing);
       }
     }
-    if (dto.appointmentId) {
+    if (!saved && dto.appointmentId) {
       const existing = await repo.findOneBy({ appointmentId: dto.appointmentId });
       if (existing) {
         existing.rating = dto.rating;
         existing.tags = dto.tags ?? [];
         existing.comment = dto.comment?.trim() || null;
-        return repo.save(existing);
+        saved = await repo.save(existing);
       }
     }
-    return repo.save(
-      repo.create({
-        patientId: dto.patientId,
-        doctorId: dto.doctorId ?? null,
-        appointmentId: dto.appointmentId ?? null,
-        telehealthSessionId: dto.telehealthSessionId ?? null,
-        rating: dto.rating,
-        tags: dto.tags ?? [],
-        comment: dto.comment?.trim() || null,
-        createdBy: user.sub,
-      }),
-    );
+    if (!saved) {
+      saved = await repo.save(
+        repo.create({
+          patientId: dto.patientId,
+          doctorId: dto.doctorId ?? null,
+          appointmentId: dto.appointmentId ?? null,
+          telehealthSessionId: dto.telehealthSessionId ?? null,
+          rating: dto.rating,
+          tags: dto.tags ?? [],
+          comment: dto.comment?.trim() || null,
+          createdBy: user.sub,
+        }),
+      );
+    }
+    await this.syncDoctorFiveStarRate(saved.doctorId ?? dto.doctorId);
+    return saved;
   }
 
   async getRatingSummary(doctorId?: string) {

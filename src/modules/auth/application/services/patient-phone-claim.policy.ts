@@ -5,7 +5,7 @@ import { PatientVisitOrmEntity } from '../../../reception/infrastructure/databas
 export const PHONE_CLAIM_MESSAGES = {
   HAS_CLINICAL_HISTORY:
     'Số điện thoại này đã có hồ sơ khám tại phòng khám. Để bảo vệ bệnh án, vui lòng liên hệ lễ tân ' +
-    '(hoặc hotline 1900 6060) để kích hoạt tài khoản app.',
+    'hoặc tổng đài D-CARE để kích hoạt tài khoản app.',
 } as const;
 
 export interface PhoneClaimCheck {
