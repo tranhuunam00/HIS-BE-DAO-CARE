@@ -16,6 +16,7 @@ import { BillingModule } from './modules/billing/presentation/http/billing.modul
 import { ClinicalModule } from './modules/clinical/presentation/http/clinical.module';
 import { WebsiteModule } from './modules/website/presentation/http/website.module';
 import { CareModule } from './modules/care/presentation/http/care.module';
+import { IntegrationModule } from './modules/integration/presentation/http/integration.module';
 import { RealtimeModule } from './modules/realtime/presentation/http/realtime.module';
 import { PharmacyModule } from './modules/pharmacy/presentation/http/pharmacy.module';
 import { HubModule } from './modules/hub/presentation/http/hub.module';
@@ -54,6 +55,7 @@ import { CorporateModule } from './modules/corporate/presentation/http/corporate
     ClinicalModule,
     WebsiteModule,
     CareModule,
+    IntegrationModule,
     RealtimeModule,
     PharmacyModule,
     HubModule,

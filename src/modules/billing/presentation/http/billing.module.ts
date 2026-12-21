@@ -13,12 +13,21 @@ import { PaymentRepository } from '../../infrastructure/repositories/payment.rep
 import { OrderController } from './controllers/order.controller';
 import { PaymentController } from './controllers/payment.controller';
 
-import { IOrderRepositoryToken, ListOrdersUseCase } from '../../application/use-cases/list-orders.use-case';
-import { GetOrderByVisitUseCase, EnsureOrderForVisitUseCase } from '../../application/use-cases/get-order-by-visit.use-case';
+import {
+  IOrderRepositoryToken,
+  ListOrdersUseCase,
+} from '../../application/use-cases/list-orders.use-case';
+import {
+  GetOrderByVisitUseCase,
+  EnsureOrderForVisitUseCase,
+} from '../../application/use-cases/get-order-by-visit.use-case';
 import { AddOrderItemUseCase } from '../../application/use-cases/add-order-item.use-case';
 import { UpdateOrderItemUseCase } from '../../application/use-cases/update-order-item.use-case';
 import { DeleteOrderItemUseCase } from '../../application/use-cases/delete-order-item.use-case';
-import { IPaymentRepositoryToken, CreatePaymentUseCase } from '../../application/use-cases/create-payment.use-case';
+import {
+  IPaymentRepositoryToken,
+  CreatePaymentUseCase,
+} from '../../application/use-cases/create-payment.use-case';
 import { GetPaymentsByOrderUseCase } from '../../application/use-cases/get-payments-by-order.use-case';
 import { RefundOrderUseCase } from '../../application/use-cases/refund-order.use-case';
 
@@ -33,10 +42,7 @@ import { RefundOrderUseCase } from '../../application/use-cases/refund-order.use
       RoomServiceCapabilityOrmEntity,
     ]),
   ],
-  controllers: [
-    OrderController,
-    PaymentController,
-  ],
+  controllers: [OrderController, PaymentController],
   providers: [
     {
       provide: IOrderRepositoryToken,
@@ -61,6 +67,8 @@ import { RefundOrderUseCase } from '../../application/use-cases/refund-order.use
   exports: [
     IOrderRepositoryToken,
     IPaymentRepositoryToken,
+    // Kết nối ngoài (D-RADS) trả kết quả qua đúng luồng cập nhật dịch vụ như nhập tay
+    UpdateOrderItemUseCase,
   ],
 })
 export class BillingModule {}

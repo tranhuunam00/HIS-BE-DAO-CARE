@@ -8,7 +8,10 @@ import cookieParser from 'cookie-parser';
 import { resolveTrustProxy } from './common/http/trust-proxy';
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // rawBody: kiểm chữ ký HMAC sự kiện D-RADS gửi về trên đúng byte nhận được
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true,
+  });
   // Nhập danh mục (ICD-10/thuốc) gửi tới vài nghìn dòng một lần → nới giới hạn JSON (mặc định 100kb)
   app.useBodyParser('json', { limit: '2mb' });
 
@@ -40,7 +43,7 @@ async function bootstrap() {
       whitelist: true,
       transform: true,
       forbidNonWhitelisted: true,
-    })
+    }),
   );
 
   // Cấu hình tài liệu Swagger/OpenAPI
@@ -56,6 +59,8 @@ async function bootstrap() {
   const port = process.env.PORT || 5000;
   await app.listen(port);
   console.log(`🚀 Application is running on: http://localhost:${port}/api/v1`);
-  console.log(`📚 Swagger documentation is available at: http://localhost:${port}/api/docs`);
+  console.log(
+    `📚 Swagger documentation is available at: http://localhost:${port}/api/docs`,
+  );
 }
 bootstrap();
