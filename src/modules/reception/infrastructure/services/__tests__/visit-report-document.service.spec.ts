@@ -50,4 +50,11 @@ describe('VisitReportDocumentService', () => {
     const { svc } = setup([{ id: 'it1' }]);
     expect((await svc.itemIdsWithReport('visit-1')).has('it1')).toBe(true);
   });
+  it('lỗi truy vấn (DB thiếu bảng đính kèm) không làm hỏng danh sách dịch vụ', async () => {
+    const { svc, dataSource } = setup([]);
+    dataSource.query.mockRejectedValueOnce(
+      new Error('relation "his.external_order_attachments" does not exist'),
+    );
+    expect((await svc.itemIdsWithReport('visit-1')).size).toBe(0);
+  });
 });

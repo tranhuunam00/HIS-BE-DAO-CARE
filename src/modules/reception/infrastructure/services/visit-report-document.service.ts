@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   PRIVATE_LINK_TTL_SECONDS,
@@ -22,13 +22,30 @@ export interface ReportPdfLink {
  */
 @Injectable()
 export class VisitReportDocumentService {
+  private readonly logger = new Logger(VisitReportDocumentService.name);
+
   constructor(
     private readonly dataSource: DataSource,
     private readonly storage: StorageService,
   ) {}
 
-  /** Các dòng dịch vụ của lượt khám đã có phiếu PDF (kết quả hoàn tất, chưa hủy). */
+  /**
+   * Các dòng dịch vụ của lượt khám đã có phiếu PDF (kết quả hoàn tất, chưa hủy).
+   * Chỉ là cờ hiển thị: lỗi truy vấn (vd DB chưa chạy migration bảng đính kèm) không được
+   * làm hỏng danh sách dịch vụ, nên ghi log và coi như chưa có phiếu.
+   */
   async itemIdsWithReport(visitId: string): Promise<Set<string>> {
+    try {
+      return await this.queryItemIdsWithReport(visitId);
+    } catch (err) {
+      this.logger.warn(
+        `Không đọc được phiếu PDF của lượt ${visitId}: ${(err as Error).message}`,
+      );
+      return new Set();
+    }
+  }
+
+  private async queryItemIdsWithReport(visitId: string): Promise<Set<string>> {
     const rows: Array<{ id: string }> = await this.dataSource.query(
       `SELECT DISTINCT oi.id
          FROM his.order_items oi
