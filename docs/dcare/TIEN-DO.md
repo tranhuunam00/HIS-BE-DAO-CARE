@@ -97,6 +97,8 @@ Bản thiết kế `D-CARE – Website & Mobile App.html` (38 màn) là trang đ
 
 Các bước đưa lên production: [CHECKLIST-TRIEN-KHAI-PRODUCTION.md](./CHECKLIST-TRIEN-KHAI-PRODUCTION.md).
 
+Kế hoạch các module kết nối bên thứ ba (thông báo đẩy, thanh toán, SMS/Zalo, hóa đơn điện tử, đơn thuốc quốc gia, BHYT, LIS/PACS…): [KE-HOACH-BEN-THU-3.md](./KE-HOACH-BEN-THU-3.md).
+
 ---
 
 ## 4. Nhật ký thay đổi
