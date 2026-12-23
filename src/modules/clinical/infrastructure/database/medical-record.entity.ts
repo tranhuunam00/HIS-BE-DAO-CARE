@@ -65,6 +65,10 @@ export class MedicalRecordOrmEntity {
   @Column({ name: 'follow_up_note', type: 'varchar', length: 255, nullable: true })
   followUpNote: string | null;
 
+  /** Lịch hẹn tái khám tự tạo khi hoàn tất bệnh án */
+  @Column({ name: 'follow_up_appointment_id', type: 'uuid', nullable: true })
+  followUpAppointmentId: string | null;
+
   @Column({ type: 'varchar', default: MEDICAL_RECORD_STATUS.DRAFT })
   status: string; // DRAFT | FINALIZED
 

@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { CLINICAL_MESSAGES, MEDICAL_RECORD_STATUS } from '../../domain/constants/clinical.constants';
 import type {
   ClinicalVisitRef,
@@ -8,8 +8,12 @@ import type {
 import { getEditBlockReason, validateDiagnoses } from '../../domain/policies/medical-record.policy';
 import {
   IClinicalRepositoryToken,
+  IFollowUpSchedulerToken,
+  type FollowUpAppointmentRef,
   type IClinicalRepository,
+  type IFollowUpScheduler,
 } from '../../domain/repositories/clinical.repository.interface';
+import { todayIsoDate } from '../../../../common/database/sequence.helpers';
 import { DiagnosisInputDto, MedicalRecordResponseDto, SaveMedicalRecordDto } from '../dtos/clinical.dto';
 import { toMedicalRecordDto, toMedicalRecordListDto } from './clinical.mappers';
 
@@ -116,7 +120,12 @@ export class SaveMedicalRecordUseCase {
 
 @Injectable()
 export class FinalizeMedicalRecordUseCase {
-  constructor(@Inject(IClinicalRepositoryToken) private readonly repository: IClinicalRepository) {}
+  private readonly logger = new Logger(FinalizeMedicalRecordUseCase.name);
+
+  constructor(
+    @Inject(IClinicalRepositoryToken) private readonly repository: IClinicalRepository,
+    @Optional() @Inject(IFollowUpSchedulerToken) private readonly followUpScheduler?: IFollowUpScheduler,
+  ) {}
 
   async execute(visitId: string, userId: string | null, now: Date = new Date()): Promise<MedicalRecordResponseDto> {
     const visit = await loadVisitOrFail(this.repository, visitId);
@@ -138,8 +147,28 @@ export class FinalizeMedicalRecordUseCase {
       },
       { replaceDiagnoses: false },
     );
+    const followUpAppointment = await this.scheduleFollowUp(visit.id, saved, now);
     const prescription = await this.repository.findPrescriptionByVisit(visitId);
-    return toMedicalRecordDto(visit, saved, prescription);
+    return { ...toMedicalRecordDto(visit, saved, prescription), followUpAppointment };
+  }
+
+  /** Có hẹn tái khám từ hôm nay trở đi -> tự tạo lịch hẹn. Lỗi không làm hỏng việc hoàn tất bệnh án. */
+  private async scheduleFollowUp(visitId: string, record: MedicalRecord, now: Date): Promise<FollowUpAppointmentRef | null> {
+    if (!this.followUpScheduler || !record.followUpDate || !record.id) return null;
+    if (String(record.followUpDate).slice(0, 10) < todayIsoDate(now)) return null;
+    try {
+      return await this.followUpScheduler.scheduleFollowUp({
+        visitId,
+        patientId: record.patientId,
+        doctorId: record.doctorId,
+        followUpDate: String(record.followUpDate).slice(0, 10),
+        followUpNote: record.followUpNote,
+        recordId: record.id,
+      });
+    } catch (err: any) {
+      this.logger.warn(`Không tạo được lịch tái khám cho lượt ${visitId}: ${err?.message || err}`);
+      return null;
+    }
   }
 }
 

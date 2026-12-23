@@ -11,7 +11,10 @@ import { MedicalRecordDiagnosisOrmEntity } from '../../infrastructure/database/m
 import { PrescriptionOrmEntity } from '../../infrastructure/database/prescription.entity';
 import { PrescriptionItemOrmEntity } from '../../infrastructure/database/prescription-item.entity';
 import { ClinicalRepository } from '../../infrastructure/repositories/clinical.repository';
-import { IClinicalRepositoryToken } from '../../domain/repositories/clinical.repository.interface';
+import { IClinicalRepositoryToken, IFollowUpSchedulerToken } from '../../domain/repositories/clinical.repository.interface';
+import { FollowUpSchedulerService } from '../../infrastructure/services/follow-up-scheduler.service';
+import { AppointmentOrmEntity } from '../../../reception/infrastructure/database/appointment.entity';
+import { BranchOrmEntity } from '../../../org/infrastructure/database/branch.entity';
 import {
   CreateAllergyUseCase,
   DeleteAllergyUseCase,
@@ -42,11 +45,14 @@ import { MedicalRecordController } from './controllers/medical-record.controller
       MedicalRecordDiagnosisOrmEntity,
       PrescriptionOrmEntity,
       PrescriptionItemOrmEntity,
+      AppointmentOrmEntity,
+      BranchOrmEntity,
     ]),
   ],
   controllers: [ClinicalProfileController, MedicalRecordController],
   providers: [
     { provide: IClinicalRepositoryToken, useClass: ClinicalRepository },
+    { provide: IFollowUpSchedulerToken, useClass: FollowUpSchedulerService },
     PatientAccessService,
     GetClinicalProfileUseCase,
     UpdateClinicalProfileUseCase,

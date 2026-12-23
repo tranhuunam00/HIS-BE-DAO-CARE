@@ -130,6 +130,40 @@ describe('Medical record use cases (bệnh án SOAP)', () => {
     });
   });
 
+  describe('Hẹn tái khám tự tạo khi hoàn tất (1.5)', () => {
+    const now = new Date('2026-12-15T10:00:00Z');
+    const ref = { id: 'appt-1', appointmentCode: 'LH261222-0001', appointmentDate: '2026-12-22', startTime: '08:00' };
+
+    it('có ngày tái khám -> tạo lịch và trả về trong kết quả', async () => {
+      const scheduler = { scheduleFollowUp: jest.fn().mockResolvedValue(ref) };
+      const useCase = new FinalizeMedicalRecordUseCase(repo, scheduler);
+      await save.execute('v1', { followUpDate: '2026-12-22', followUpNote: 'Xem lại HA', diagnoses: [{ icd10Id: 'icd-i10', isPrimary: true }] });
+      const result = await useCase.execute('v1', 'user1', now);
+      expect(scheduler.scheduleFollowUp).toHaveBeenCalledWith(
+        expect.objectContaining({ visitId: 'v1', patientId: 'p1', doctorId: 'doc1', followUpDate: '2026-12-22', followUpNote: 'Xem lại HA' }),
+      );
+      expect(result.followUpAppointment).toEqual(ref);
+    });
+
+    it('không có ngày tái khám hoặc ngày đã qua -> không tạo', async () => {
+      const scheduler = { scheduleFollowUp: jest.fn() };
+      const useCase = new FinalizeMedicalRecordUseCase(repo, scheduler);
+      await save.execute('v1', { followUpDate: '2026-12-01', diagnoses: [{ icd10Id: 'icd-i10', isPrimary: true }] });
+      const result = await useCase.execute('v1', 'user1', now);
+      expect(scheduler.scheduleFollowUp).not.toHaveBeenCalled();
+      expect(result.followUpAppointment).toBeNull();
+    });
+
+    it('tạo lịch lỗi vẫn hoàn tất bệnh án', async () => {
+      const scheduler = { scheduleFollowUp: jest.fn().mockRejectedValue(new Error('DB down')) };
+      const useCase = new FinalizeMedicalRecordUseCase(repo, scheduler);
+      await save.execute('v1', { followUpDate: '2026-12-22', diagnoses: [{ icd10Id: 'icd-i10', isPrimary: true }] });
+      const result = await useCase.execute('v1', 'user1', now);
+      expect(result.status).toBe(MEDICAL_RECORD_STATUS.FINALIZED);
+      expect(result.followUpAppointment).toBeNull();
+    });
+  });
+
   describe('ListPatientMedicalRecordsUseCase', () => {
     it('lists records; patients only get finalized ones', async () => {
       repo.visits.set('v2', { id: 'v2', patientId: 'p1', status: PATIENT_VISIT_STATUS.IN_CLINICAL_EXAM, currentDoctorId: null });

@@ -304,6 +304,13 @@ export class PrescriptionResponseDto {
   @ApiProperty({ type: [PrescriptionItemResponseDto] }) items: PrescriptionItemResponseDto[];
 }
 
+export class FollowUpAppointmentDto {
+  @ApiProperty() id: string;
+  @ApiProperty() appointmentCode: string;
+  @ApiProperty({ example: '2027-01-05' }) appointmentDate: string;
+  @ApiProperty({ example: '08:30' }) startTime: string;
+}
+
 export class MedicalRecordResponseDto {
   @ApiPropertyOptional({ nullable: true, description: 'null khi lượt khám chưa có bệnh án' }) id: string | null;
   @ApiProperty() visitId: string;
@@ -320,6 +327,12 @@ export class MedicalRecordResponseDto {
   @ApiPropertyOptional({ nullable: true }) advice: string | null;
   @ApiPropertyOptional({ nullable: true }) followUpDate: string | null;
   @ApiPropertyOptional({ nullable: true }) followUpNote: string | null;
+  @ApiPropertyOptional({
+    type: FollowUpAppointmentDto,
+    nullable: true,
+    description: 'Chỉ có ở kết quả hoàn tất bệnh án: lịch tái khám vừa tự tạo (null nếu không tạo được/không cần)',
+  })
+  followUpAppointment?: FollowUpAppointmentDto | null;
   @ApiPropertyOptional({ nullable: true }) finalizedAt: Date | null;
   @ApiProperty({ type: [DiagnosisResponseDto] }) diagnoses: DiagnosisResponseDto[];
   @ApiPropertyOptional({ type: PrescriptionResponseDto, nullable: true }) prescription?: PrescriptionResponseDto | null;

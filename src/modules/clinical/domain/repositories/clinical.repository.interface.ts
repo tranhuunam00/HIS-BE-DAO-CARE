@@ -36,3 +36,25 @@ export interface IClinicalRepository {
   findActiveIcd10ByIds(ids: string[]): Promise<Icd10Ref[]>;
   findActiveMedicationsByIds(ids: string[]): Promise<MedicationRef[]>;
 }
+
+/** Lịch tái khám đã tạo tự động khi hoàn tất bệnh án. */
+export interface FollowUpAppointmentRef {
+  id: string;
+  appointmentCode: string;
+  appointmentDate: string;
+  startTime: string;
+}
+
+export const IFollowUpSchedulerToken = 'IFollowUpScheduler';
+
+/** Tạo lịch hẹn tái khám (cổng sang phân hệ lịch hẹn). null = không tạo được (đã có lịch, kín lịch...). */
+export interface IFollowUpScheduler {
+  scheduleFollowUp(input: {
+    visitId: string;
+    patientId: string;
+    doctorId: string | null;
+    followUpDate: string;
+    followUpNote: string | null;
+    recordId: string;
+  }): Promise<FollowUpAppointmentRef | null>;
+}
