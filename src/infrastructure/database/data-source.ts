@@ -5,6 +5,8 @@ import * as path from 'path';
 // Load environment variables from .env file
 dotenv.config({ path: path.join(process.cwd(), '.env') });
 
+const MIGRATION_EXT = __filename.endsWith('.ts') ? 'ts' : 'js';
+
 export const AppDataSource = new DataSource({
   type: 'postgres',
   host: process.env.DATABASE_HOST || 'localhost',
@@ -20,6 +22,7 @@ export const AppDataSource = new DataSource({
   synchronize: false, // Must be false to enforce migrations
   logging: process.env.NODE_ENV === 'development',
   entities: [path.join(__dirname, '../../modules/**/*.entity.{ts,js}')],
-  migrations: [path.join(__dirname, './migrations/*.{ts,js}')],
+  // Chạy từ dist (.js) thì chỉ lấy .js: bản build có cả .d.ts, nạp nhầm sẽ lỗi lúc tự chạy migration
+  migrations: [path.join(__dirname, `./migrations/*.${MIGRATION_EXT}`)],
   subscribers: [],
 });
