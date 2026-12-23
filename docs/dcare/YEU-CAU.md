@@ -18,7 +18,7 @@ Thiết kế chia 2 gói:
 Hai gói trao đổi qua lớp tích hợp (FHIR R4, HL7 v2, DICOMweb).
 
 HIS-DAO-CARE hiện đang làm phần **HIS của Gói A** (tiếp đón, hàng đợi, khám, chỉ định, thu ngân, nhân sự, lịch).
-➡️ **Quyết định mở:** tự xây Gói A hay chuyển trọng tâm sang Gói B + kết nối HIS thuê ngoài. Các mục Ưu tiên 4 phụ thuộc quyết định này.
+➡️ **Đã chốt 23/12/2026: tự xây Gói A (HIS)** thay vì thuê HIS SaaS như thiết kế ban đầu. Các mục Ưu tiên 4 do ta làm, lộ trình trong [KE-HOACH-BEN-THU-3.md](./KE-HOACH-BEN-THU-3.md).
 
 ---
 
@@ -81,7 +81,7 @@ Trạng thái: ✅ đã làm · 🚧 đang làm · ⬜ chưa làm · ❓ chờ q
 | 3.2 | Khám từ xa (video), danh mục bệnh được khám từ xa, đồng ý | ⬜ |
 | 3.3 | Chuyển tuyến khép kín: phiếu, QR, cổng BS đối tác OTP 72h, hồi chuyển, rà soát | ⬜ (cần 1.1) |
 
-### Ưu tiên 4 – Liên thông & pháp lý (phụ thuộc quyết định Gói A)
+### Ưu tiên 4 – Liên thông & pháp lý (tự xây, xem KE-HOACH-BEN-THU-3.md)
 
 Đơn thuốc quốc gia (TT 27/2021, QĐ 808), ký số bệnh án (TT 13/2025), hóa đơn điện tử, XML BHYT (QĐ 130), VNPay/MoMo, LIS/PACS (HL7 v2, DICOMweb), VNeID, tự sàng lọc + CMS, tiêm chủng/tầm soát, báo cáo sự cố y khoa, chỉ tiêu chất lượng.
 

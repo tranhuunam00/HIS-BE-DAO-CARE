@@ -22,10 +22,10 @@ Trạng thái: ✅ đã làm · 🟡 làm một phần · ⬜ chưa làm · ❓ 
 | 2.7 | Gói thành viên | 🟡 | Có danh mục gói, đăng ký gói từ app/website, trang duyệt đăng ký. **Chưa có gói đang hiệu lực gắn vào bệnh nhân/hộ** và **thu ngân chưa miễn phí dịch vụ trong gói.** | **Quyết định 23/12/2026: chưa làm phần thu ngân.** |
 | 3.1 | Khám & dịch vụ tại nhà | ✅ | Bản đầu (23/12/2026): bệnh nhân gửi yêu cầu trên app, sàng lọc dấu hiệu cấp cứu (→ gọi 115), phân công nhân viên, trạng thái chuyến đi, checklist theo SOP, kế hoạch chăm sóc nhiều buổi. |
 | 3.2 | Khám từ xa | ✅ | Thêm danh mục bệnh được khám từ xa (17 mục, admin sửa được) và bước đồng ý trước khi gọi, hiệu lực 24h (23/12/2026). |
-| 4 | Liên thông & pháp lý | ⬜ | Chưa làm: đơn thuốc quốc gia, ký số bệnh án, hóa đơn điện tử, XML BHYT (QĐ 130), VNPay/MoMo, LIS/PACS (HL7/DICOM/FHIR), VNeID, CMS tự sàng lọc, báo cáo sự cố y khoa, chỉ tiêu chất lượng. Phụ thuộc quyết định Gói A. |
+| 4 | Liên thông & pháp lý | ⬜ | Chưa làm: đơn thuốc quốc gia, ký số bệnh án, hóa đơn điện tử, XML BHYT (QĐ 130), VNPay/MoMo, LIS/PACS (HL7/DICOM/FHIR), VNeID, CMS tự sàng lọc, báo cáo sự cố y khoa, chỉ tiêu chất lượng. Đã chốt tự xây HIS (23/12/2026), lộ trình trong [KE-HOACH-BEN-THU-3.md](./KE-HOACH-BEN-THU-3.md). |
 
 ### Quyết định đang chờ lãnh đạo
-1. Tự xây Gói A (HIS lõi) hay thuê HIS ngoài và tập trung Gói B. Ảnh hưởng toàn bộ mục 4.
+1. ~~Tự xây Gói A (HIS lõi) hay thuê HIS ngoài~~ → **Đã chốt 23/12/2026: tự xây HIS.** Lộ trình mục 4: [KE-HOACH-BEN-THU-3.md](./KE-HOACH-BEN-THU-3.md).
 2. Thu tiền **trước** hay **sau** khám (1.8).
 3. Có bắt buộc hoàn tất bệnh án trước khi kết thúc lượt khám không.
 
@@ -93,7 +93,7 @@ Bản thiết kế `D-CARE – Website & Mobile App.html` (38 màn) là trang đ
 - **2.7 Miễn phí dịch vụ trong gói khi thu ngân**: chưa làm.
 - **Ảnh/file trên MinIO**: tạm giữ bucket public.
 - **DICOM (D-RADS/D-SONO)**: để sau.
-- **Mục 4 Liên thông & pháp lý**: chờ quyết định Gói A.
+- **Mục 4 Liên thông & pháp lý**: đã chốt tự xây HIS, làm theo [KE-HOACH-BEN-THU-3.md](./KE-HOACH-BEN-THU-3.md).
 
 Các bước đưa lên production: [CHECKLIST-TRIEN-KHAI-PRODUCTION.md](./CHECKLIST-TRIEN-KHAI-PRODUCTION.md).
 
