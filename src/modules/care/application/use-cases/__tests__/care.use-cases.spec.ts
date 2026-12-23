@@ -198,6 +198,32 @@ describe('Household use cases', () => {
       update.execute(OTHER_PATIENT, h.id, { environmentNote: 'x' }),
     ).rejects.toThrow(ForbiddenException);
   });
+
+  it('bác sĩ đã đủ định mức hộ → 409; giữ nguyên bác sĩ hiện tại vẫn sửa được hộ', async () => {
+    const ctx = setup();
+    ctx.repo.staff[0].capacity = 1;
+    const h = await household(ctx);
+    const update = new UpdateHouseholdUseCase(ctx.repo, ctx.access);
+    await update.execute(PATIENT_USER, h.id, { primaryDoctorId: 's-mai' });
+    // Hộ thứ 2 chọn cùng bác sĩ → vượt định mức 1 hộ
+    ctx.repo.patients.push(patient('p-x', 'Phạm X'));
+    ctx.access.owned['patient-lan'].push('p-x');
+    await expect(
+      new CreateHouseholdUseCase(ctx.repo, ctx.access).execute(PATIENT_USER, { ownerPatientId: 'p-x', primaryDoctorId: 's-mai' }),
+    ).rejects.toThrow(ConflictException);
+    await expect(
+      update.execute(PATIENT_USER, h.id, { primaryDoctorId: 's-mai', environmentNote: 'ok' }),
+    ).resolves.toMatchObject({ environmentNote: 'ok' });
+  });
+
+  it('bác sĩ tạm ngưng nhận hộ mới → 409', async () => {
+    const ctx = setup();
+    ctx.repo.staff[0].accepting = false;
+    const h = await household(ctx);
+    await expect(
+      new UpdateHouseholdUseCase(ctx.repo, ctx.access).execute(PATIENT_USER, h.id, { primaryDoctorId: 's-mai' }),
+    ).rejects.toThrow(ConflictException);
+  });
 });
 
 describe('Vitals & alerts', () => {

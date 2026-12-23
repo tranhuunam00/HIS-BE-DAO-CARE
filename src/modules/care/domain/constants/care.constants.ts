@@ -154,6 +154,7 @@ export const QUALITY_WINDOW_DAYS = { COCI: 90, PREVENTION: 14 } as const;
 
 export const CARE_MESSAGES = {
   HOUSEHOLD_NOT_FOUND: 'Không tìm thấy hộ gia đình',
+  DOCTOR_FULL: 'Bác sĩ đã nhận đủ số hộ theo định mức hoặc đang tạm ngưng nhận hộ mới – vui lòng chọn bác sĩ khác',
   MEMBER_EXISTS: 'Người này đã thuộc một hộ gia đình',
   MEMBER_NOT_FOUND: 'Không tìm thấy thành viên',
   OWNER_REQUIRED: 'Chỉ chủ hộ (toàn quyền) được thay đổi thành viên',

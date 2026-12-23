@@ -24,6 +24,7 @@ import {
   type ICareRepository,
 } from '../../domain/repositories/care.repository.interface';
 import { assertStaff, type CareUser } from './care.context';
+import { acceptsNewFamilies } from '../../../website/domain/policies/website.policies';
 
 const HOUSEHOLD_CODE_PREFIX = 'HH';
 const HOUSEHOLD_CODE_DIGITS = 6;
@@ -63,6 +64,15 @@ export interface UpdateHouseholdInput {
   primaryDoctorId?: string | null;
   primaryNurseId?: string | null;
   environmentNote?: string | null;
+}
+
+/** Mục 2.2: gán bác sĩ gia đình phải còn định mức (hồ sơ công khai: số hộ tối đa + đang nhận hộ mới). */
+async function assertDoctorHasRoom(repo: ICareRepository, doctorId: string | null | undefined, currentDoctorId: string | null): Promise<void> {
+  if (!doctorId || doctorId === currentDoctorId) return;
+  const quota = await repo.getFamilyQuota(doctorId);
+  if (!acceptsNewFamilies(quota.isAccepting, quota.capacity, quota.assigned)) {
+    throw new ConflictException(CARE_MESSAGES.DOCTOR_FULL);
+  }
 }
 
 /** Kiểm tra người dùng được sửa hộ: nhân viên luôn được; bệnh nhân phải sở hữu hồ sơ của một thành viên toàn quyền. */
@@ -143,6 +153,7 @@ export class CreateHouseholdUseCase {
     if (existing) return existing;
     const owner = await this.repo.getPatient(input.ownerPatientId);
     if (!owner) throw new NotFoundException(CARE_MESSAGES.MEMBER_NOT_FOUND);
+    await assertDoctorHasRoom(this.repo, input.primaryDoctorId, null);
 
     const seq = (await this.repo.countHouseholds()) + 1;
     const household = await this.repo.createHousehold({
@@ -191,6 +202,7 @@ export class UpdateHouseholdUseCase {
       if (staffFields.some((k) => input[k] !== undefined))
         assertStaff(this.access, user);
     }
+    await assertDoctorHasRoom(this.repo, input.primaryDoctorId, household.primaryDoctorId);
     await this.repo.updateHousehold(id, input);
     return (await this.repo.findHouseholdById(id))!;
   }

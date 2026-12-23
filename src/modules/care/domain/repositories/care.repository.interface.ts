@@ -73,6 +73,8 @@ export interface ICareRepository {
   ): Promise<(PersonRef & { title?: string | null }) | null>;
   /** Định mức hộ của bác sĩ (hồ sơ công khai), null nếu chưa đặt */
   getFamilyCapacity(staffId: string): Promise<number | null>;
+  /** Định mức + số hộ đang được bác sĩ phụ trách (households.primary_doctor_id) – mục 2.2 */
+  getFamilyQuota(staffId: string): Promise<{ isAccepting: boolean; capacity: number | null; assigned: number }>;
 
   // Chỉ số tại nhà
   createVital(input: VitalInput): Promise<HomeVital>;

@@ -329,6 +329,14 @@ export class CareRepository implements ICareRepository {
     return p?.familyCapacity ?? null;
   }
 
+  async getFamilyQuota(staffId: string) {
+    const [profile, assigned] = await Promise.all([
+      this.dataSource.getRepository(StaffPublicProfileOrmEntity).findOneBy({ staffId }),
+      this.households.count({ where: { primaryDoctorId: staffId } }),
+    ]);
+    return { isAccepting: profile?.isAcceptingFamilies ?? true, capacity: profile?.familyCapacity ?? null, assigned };
+  }
+
   // ── Chỉ số
   async createVital(input: VitalInput): Promise<HomeVital> {
     return toVital(await this.vitals.save(this.vitals.create(input)));

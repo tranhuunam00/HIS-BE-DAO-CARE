@@ -36,6 +36,7 @@ export class FakeCareRepository implements ICareRepository {
     fullName: string;
     title: string | null;
     capacity: number | null;
+    accepting?: boolean;
   }> = [];
   vitals: HomeVital[] = [];
   alerts: CareAlert[] = [];
@@ -107,6 +108,14 @@ export class FakeCareRepository implements ICareRepository {
   async getStaffByUserId(userId: string) {
     const s = this.staff.find((x) => x.userId === userId);
     return s ? { id: s.id, fullName: s.fullName, title: s.title } : null;
+  }
+  async getFamilyQuota(staffId: string) {
+    const s = this.staff.find((x) => x.id === staffId);
+    return {
+      isAccepting: s?.accepting ?? true,
+      capacity: s?.capacity ?? null,
+      assigned: this.households.filter((h) => h.primaryDoctorId === staffId).length,
+    };
   }
   async getFamilyCapacity(staffId: string) {
     return this.staff.find((s) => s.id === staffId)?.capacity ?? null;
