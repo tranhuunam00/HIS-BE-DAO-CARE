@@ -259,6 +259,25 @@ export class VisitServiceItemDto {
   @ApiProperty({ nullable: true, description: 'Họ tên người thực hiện' }) performedByName: string | null;
   @ApiProperty({ required: false, description: 'Có phiếu kết quả PDF (lấy link qua GET /visits/:id/services/:itemId/report-pdf)' })
   hasReportPdf?: boolean;
+  @ApiProperty({
+    required: false,
+    type: () => [VisitResultFileDto],
+    description: 'Tệp kết quả (PDF/ảnh) đã đính kèm; link qua GET /visits/:id/services/:itemId/files/:fileId',
+  })
+  resultFiles?: VisitResultFileDto[];
+}
+
+export class VisitResultFileDto {
+  @ApiProperty() id: string;
+  @ApiProperty() fileName: string;
+  @ApiProperty() contentType: string;
+}
+
+export class ResultFileLinkResponseDto {
+  @ApiProperty({ description: 'Link tạm (hết hạn sau 5 phút)' }) url: string;
+  @ApiProperty() fileName: string;
+  @ApiProperty() contentType: string;
+  @ApiProperty() expiresAt: string;
 }
 
 export class ReportPdfLinkResponseDto {

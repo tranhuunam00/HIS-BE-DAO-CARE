@@ -21,7 +21,7 @@ import {
   CompletePatientUseCase,
   GetVisitServicesUseCase,
 } from '../../../application/use-cases/patient-visit.use-cases';
-import { CheckInDto, UpdateVitalSignsDto, TransferRoomDto, PatientVisitResponseDto, VisitServicesResponseDto, ReportPdfLinkResponseDto } from '../../../application/dtos/patient-visit.dto';
+import { CheckInDto, UpdateVitalSignsDto, TransferRoomDto, PatientVisitResponseDto, VisitServicesResponseDto, ReportPdfLinkResponseDto, ResultFileLinkResponseDto } from '../../../application/dtos/patient-visit.dto';
 import { VisitReportDocumentService } from '../../../infrastructure/services/visit-report-document.service';
 import { CreateAuditLogUseCase } from '../../../../auth/application/use-cases/create-audit-log.use-case';
 import { RoomOrmEntity } from '../../../../org/infrastructure/database/room.entity';
@@ -107,10 +107,14 @@ export class PatientVisitController {
     const patientId = await this.getVisitServicesUseCase.getVisitPatientId(id);
     await this.patientAccess.assertCanAccessPatient(user, patientId);
     const result = await this.getVisitServicesUseCase.execute(id);
-    const withReport = await this.reportDocuments.itemIdsWithReport(id);
+    const [withReport, files] = await Promise.all([
+      this.reportDocuments.itemIdsWithReport(id),
+      this.reportDocuments.resultFilesByItem(id),
+    ]);
     result.items = result.items.map((item) => ({
       ...item,
       hasReportPdf: withReport.has(item.id),
+      resultFiles: files.get(item.id) ?? [],
     }));
     return result;
   }
@@ -140,6 +144,26 @@ export class PatientVisitController {
     const patientId = await this.getVisitServicesUseCase.getVisitPatientId(id);
     await this.patientAccess.assertCanAccessPatient(user, patientId);
     return this.reportDocuments.getReportLink(id, itemId);
+  }
+
+  @Get(':id/services/:itemId/files/:fileId')
+  @RequirePermissions(PERMISSIONS.VISIT_READ)
+  @ApiOperation({
+    summary: 'Link xem tệp kết quả cận lâm sàng (bệnh nhân chỉ xem lượt khám của mình)',
+    description: 'Tệp ở bucket riêng tư; chỉ khi kết quả đã hoàn tất. Link hết hạn sau 5 phút.',
+  })
+  @ApiResponse({ status: 200, type: ResultFileLinkResponseDto })
+  @ApiResponse({ status: 403, description: 'Lượt khám không thuộc bệnh nhân của tài khoản' })
+  @ApiResponse({ status: 404, description: 'Không có lượt khám / tệp' })
+  async getResultFile(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Param('itemId') itemId: string,
+    @Param('fileId') fileId: string,
+  ): Promise<ResultFileLinkResponseDto> {
+    const patientId = await this.getVisitServicesUseCase.getVisitPatientId(id);
+    await this.patientAccess.assertCanAccessPatient(user, patientId);
+    return this.reportDocuments.getResultFileLink(id, itemId, fileId);
   }
 
   @Post('check-in')

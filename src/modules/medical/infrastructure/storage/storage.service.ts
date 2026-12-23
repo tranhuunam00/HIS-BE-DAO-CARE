@@ -109,6 +109,11 @@ export class StorageService implements OnModuleInit {
     return key;
   }
 
+  /** Xoá tài liệu ở bucket riêng tư (khi người dùng gỡ tệp đính kèm). */
+  async removePrivateObject(key: string): Promise<void> {
+    await this.minioClient.removeObject(this.privateBucketName, key);
+  }
+
   /** Link tải tạm (ký bằng khoá MinIO), hết hạn sau ttlSeconds. Gọi SAU khi đã kiểm quyền người xem. */
   presignedGetUrl(
     key: string,

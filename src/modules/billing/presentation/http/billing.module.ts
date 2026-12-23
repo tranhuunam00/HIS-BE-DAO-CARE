@@ -21,6 +21,20 @@ import { DeleteOrderItemUseCase } from '../../application/use-cases/delete-order
 import { IPaymentRepositoryToken, CreatePaymentUseCase } from '../../application/use-cases/create-payment.use-case';
 import { GetPaymentsByOrderUseCase } from '../../application/use-cases/get-payments-by-order.use-case';
 import { RefundOrderUseCase } from '../../application/use-cases/refund-order.use-case';
+import { OrderItemAttachmentOrmEntity } from '../../infrastructure/database/order-item-attachment.entity';
+import { ResultAttachmentRepository } from '../../infrastructure/repositories/result-attachment.repository';
+import { ResultAttachmentController } from './controllers/result-attachment.controller';
+import {
+  IPrivateFileStoreToken,
+  IResultAttachmentRepositoryToken,
+} from '../../domain/repositories/result-attachment.repository.interface';
+import {
+  DeleteResultAttachmentUseCase,
+  GetResultAttachmentLinkUseCase,
+  ListResultAttachmentsUseCase,
+  UploadResultAttachmentUseCase,
+} from '../../application/use-cases/result-attachment.use-cases';
+import { StorageService } from '../../../medical/infrastructure/storage/storage.service';
 
 @Module({
   imports: [
@@ -31,11 +45,13 @@ import { RefundOrderUseCase } from '../../application/use-cases/refund-order.use
       PatientVisitOrmEntity,
       ServiceOrmEntity,
       RoomServiceCapabilityOrmEntity,
+      OrderItemAttachmentOrmEntity,
     ]),
   ],
   controllers: [
     OrderController,
     PaymentController,
+    ResultAttachmentController,
   ],
   providers: [
     {
@@ -54,6 +70,14 @@ import { RefundOrderUseCase } from '../../application/use-cases/refund-order.use
     UpdateOrderItemUseCase,
     DeleteOrderItemUseCase,
     RefundOrderUseCase,
+    // Tệp kết quả cận lâm sàng
+    StorageService,
+    { provide: IResultAttachmentRepositoryToken, useClass: ResultAttachmentRepository },
+    { provide: IPrivateFileStoreToken, useExisting: StorageService },
+    UploadResultAttachmentUseCase,
+    ListResultAttachmentsUseCase,
+    GetResultAttachmentLinkUseCase,
+    DeleteResultAttachmentUseCase,
     // Payment Use Cases
     CreatePaymentUseCase,
     GetPaymentsByOrderUseCase,
