@@ -55,6 +55,12 @@ describe('PostVisitJobService.sendMedicationReminders', () => {
     await job.sendMedicationReminders(MORNING);
     expect(notifyPatient).not.toHaveBeenCalled();
   });
+
+  it('chỉ lấy đơn của bệnh án đã hoàn tất (bản nháp bệnh nhân chưa thấy)', async () => {
+    const { job, query } = setup({});
+    await job.sendMedicationReminders(MORNING);
+    expect(query.mock.calls[0][0]).toMatch(/"medical_records" mr ON mr\."visit_id" = p\."visit_id" AND mr\."status" = 'FINALIZED'/);
+  });
 });
 
 describe('PostVisitJobService.sendSurveys', () => {

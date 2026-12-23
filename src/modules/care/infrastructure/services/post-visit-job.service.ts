@@ -125,6 +125,7 @@ export class PostVisitJobService implements OnModuleInit, OnModuleDestroy {
       `WITH latest AS (
          SELECT DISTINCT ON (p."patient_id") p."id", p."patient_id", to_char(p."created_at", 'YYYY-MM-DD') AS prescribed_date
          FROM "his"."prescriptions" p
+         JOIN "his"."medical_records" mr ON mr."visit_id" = p."visit_id" AND mr."status" = 'FINALIZED'
          WHERE p."created_at" >= now() - make_interval(days => $1)
          ORDER BY p."patient_id", p."created_at" DESC)
        SELECT l."patient_id", l.prescribed_date, i."medication_name", i."concentration",
