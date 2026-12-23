@@ -21,6 +21,7 @@ import { RealtimeModule } from './modules/realtime/presentation/http/realtime.mo
 import { PharmacyModule } from './modules/pharmacy/presentation/http/pharmacy.module';
 import { HubModule } from './modules/hub/presentation/http/hub.module';
 import { CorporateModule } from './modules/corporate/presentation/http/corporate.module';
+import { HomeVisitModule } from './modules/home-visit/presentation/http/home-visit.module';
 
 @Module({
   imports: [
@@ -60,6 +61,7 @@ import { CorporateModule } from './modules/corporate/presentation/http/corporate
     PharmacyModule,
     HubModule,
     CorporateModule,
+    HomeVisitModule,
   ],
   controllers: [AppController],
   providers: [AppService],
