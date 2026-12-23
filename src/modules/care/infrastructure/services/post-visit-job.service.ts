@@ -25,6 +25,12 @@ const MED_PRESCRIPTION_LOOKBACK_DAYS = 30;
 const SURVEY_BATCH = 50;
 const UUID_PATTERN = '^[0-9a-fA-F-]{36}$';
 
+/** Postgres + TypeORM: UPDATE/DELETE … RETURNING trả về [rows, rowCount]; INSERT/SELECT trả về rows */
+export function returnedRows<T>(raw: unknown): T[] {
+  if (Array.isArray(raw) && raw.length === 2 && Array.isArray(raw[0]) && typeof raw[1] === 'number') return raw[0] as T[];
+  return Array.isArray(raw) ? (raw as T[]) : [];
+}
+
 /**
  * Mục 2.6 – chạy mỗi 5 phút:
  * 1) tạo việc "gọi hỏi thăm 48h" cho lượt khám vừa xong;
@@ -82,7 +88,7 @@ export class PostVisitJobService implements OnModuleInit, OnModuleDestroy {
 
   async sendSurveys(): Promise<void> {
     // Đánh dấu trước rồi mới gửi: lỡ gửi lỗi thì thôi, không spam người bệnh
-    const claimed: Array<{ visit_id: string; patient_id: string; visit_code: string | null }> = await this.dataSource.query(
+    const raw: unknown = await this.dataSource.query(
       `UPDATE "his"."follow_up_calls" c SET "survey_sent_at" = now()
        FROM "his"."patient_visits" v
        WHERE v."id" = c."visit_id" AND c."id" IN (
@@ -91,6 +97,7 @@ export class PostVisitJobService implements OnModuleInit, OnModuleDestroy {
        RETURNING c."visit_id", c."patient_id", v."visit_code"`,
       [SURVEY_BATCH],
     );
+    const claimed = returnedRows<{ visit_id: string; patient_id: string; visit_code: string | null }>(raw);
     for (const row of claimed) {
       await this.gateway
         .notifyPatient(row.patient_id, {

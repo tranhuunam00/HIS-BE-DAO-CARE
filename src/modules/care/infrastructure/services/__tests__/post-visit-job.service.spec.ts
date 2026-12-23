@@ -65,4 +65,13 @@ describe('PostVisitJobService.sendSurveys', () => {
     await job.sendSurveys();
     expect(notifyPatient).toHaveBeenCalledWith('p1', expect.objectContaining({ type: POST_VISIT_NOTIFICATION.VISIT_SURVEY, visitId: 'v1' }));
   });
+
+  it('đọc đúng kết quả UPDATE … RETURNING của Postgres ([rows, rowCount])', async () => {
+    const notifyPatient = jest.fn().mockResolvedValue(undefined);
+    const query = jest.fn().mockResolvedValue([[{ visit_id: 'v2', patient_id: 'p2', visit_code: null }], 1]);
+    const job = new PostVisitJobService({ query } as unknown as DataSource, { notifyPatient } as unknown as RealtimeGateway);
+    await job.sendSurveys();
+    expect(notifyPatient).toHaveBeenCalledTimes(1);
+    expect(notifyPatient).toHaveBeenCalledWith('p2', expect.objectContaining({ visitId: 'v2' }));
+  });
 });
