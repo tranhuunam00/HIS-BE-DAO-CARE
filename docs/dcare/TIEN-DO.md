@@ -1,6 +1,6 @@
 # Tiến độ D-CARE: các mục chưa làm và nhật ký
 
-Đối chiếu danh sách tính năng trong [YEU-CAU.md](./YEU-CAU.md) (lập ngày 15/12/2026) với code thực tế của 3 repo: `HIS-BE-DAO-CARE`, `HIS_FE`, `app-dao-care`. Kiểm tra ngày **18/12/2026**.
+Đối chiếu danh sách tính năng trong [YEU-CAU.md](./YEU-CAU.md) (lập ngày 15/12/2026) với code thực tế của 3 repo: `HIS-BE-DAO-CARE`, `HIS_FE`, `app-dao-care`. Kiểm tra ngày **18/12/2026**, cập nhật **23/12/2026**.
 
 Trạng thái: ✅ đã làm · 🟡 làm một phần · ⬜ chưa làm · ❓ chờ quyết định
 
@@ -12,16 +12,16 @@ Trạng thái: ✅ đã làm · 🟡 làm một phần · ⬜ chưa làm · ❓ 
 
 | # | Mục | Trạng thái | Còn thiếu |
 |---|---|---|---|
-| 1.5 | Hẹn tái khám | 🟡 | Có lưu ngày/ghi chú hẹn trong bệnh án và bảng điều khiển báo quá hạn. **Chưa tự tạo lịch hẹn** khi kết luận. |
-| 1.7 | Kết quả CLS dạng file/ảnh | 🟡 | Chỉ có `result_notes` dạng chữ trên dòng dịch vụ. File đính kèm mới có ở chuyển tuyến và chat. **Chưa đính kèm file/ảnh vào kết quả CLS.** |
+| 1.5 | Hẹn tái khám | ✅ | Hoàn tất bệnh án có `follow_up_date` thì tự tạo lịch hẹn tái khám (23/12/2026). |
+| 1.7 | Kết quả CLS dạng file/ảnh | ✅ | Đính kèm file/ảnh vào kết quả CLS (23/12/2026). File vẫn ở bucket MinIO public: tạm giữ như hiện tại. |
 | 1.8 | Thu trước / thu sau | ❓ | Chưa có cấu hình `PAYMENT_TIMING` theo chi nhánh. Đang chờ quyết định. |
-| 1.9 | Hình thức khám trên lịch hẹn | 🟡 | App có chọn Phòng khám / Tại nhà / Phục hồi / Từ xa, nhưng chỉ ghi vào phần ghi chú (`[Tại nhà] …`). Bảng `appointments` **chưa có cột hình thức khám**, nên portal không lọc hay điều phối theo hình thức được. |
-| 1.10 | SMS/Zalo, OTP đặt lịch | ⬜ | Không có tích hợp SMS hay Zalo. Có đặt lịch khách (`is_guest`) nhưng không có OTP. |
-| 2.2 | Định mức hộ/bác sĩ | 🟡 | Đã gán BS gia đình và điều dưỡng cho hộ (`primary_doctor_id`, `primary_nurse_id`). **Chưa có định mức** số hộ trên mỗi bác sĩ. |
-| 2.6 | Theo dõi sau khám | 🟡 | App có danh sách uống thuốc theo đơn thật (`medication_intakes`). Chưa có **thông báo nhắc uống thuốc theo giờ**, chưa có **việc gọi hỏi thăm 48h**, chưa có **khảo sát hài lòng** sau khám tại phòng khám (mới có đánh giá sau cuộc gọi video). |
-| 2.7 | Gói thành viên | 🟡 | Có danh mục gói, đăng ký gói từ app/website, trang duyệt đăng ký. **Chưa có gói đang hiệu lực gắn vào bệnh nhân/hộ** và **thu ngân chưa miễn phí dịch vụ trong gói.** |
-| 3.1 | Khám & dịch vụ tại nhà | ⬜ | Chưa có tiếp nhận yêu cầu tại nhà, sàng lọc cấp cứu (→115), phân công đội, checklist, chuyến đi, kế hoạch chăm sóc nhiều buổi. Cần làm 1.9 trước. |
-| 3.2 | Khám từ xa | 🟡 | Đã có gọi video, chat, gửi tệp, lịch sử từng cuộc gọi, đánh giá. Chưa có **danh mục bệnh được khám từ xa** và **bước đồng ý (consent)** trước khi khám. |
+| 1.9 | Hình thức khám trên lịch hẹn | ✅ | Cột `visit_mode` trên `appointments`, portal lọc theo hình thức (23/12/2026). |
+| 1.10 | SMS/Zalo, OTP đặt lịch | ❓ | Không có tích hợp SMS hay Zalo. Có đặt lịch khách (`is_guest`) nhưng không có OTP. | **Quyết định 23/12/2026: chưa làm.** |
+| 2.2 | Định mức hộ/bác sĩ | ✅ | Dùng "Sức chứa hộ" và "Nhận gia đình mới" trên hồ sơ công khai bác sĩ; gán hộ cho bác sĩ đã đủ thì báo lỗi (23/12/2026). |
+| 2.6 | Theo dõi sau khám | ✅ | Job 5 phút: tạo việc gọi hỏi thăm 48h (trang Gọi hỏi thăm), gửi khảo sát hài lòng sau khám, nhắc uống thuốc theo giờ qua thông báo đẩy (23/12/2026). |
+| 2.7 | Gói thành viên | 🟡 | Có danh mục gói, đăng ký gói từ app/website, trang duyệt đăng ký. **Chưa có gói đang hiệu lực gắn vào bệnh nhân/hộ** và **thu ngân chưa miễn phí dịch vụ trong gói.** | **Quyết định 23/12/2026: chưa làm phần thu ngân.** |
+| 3.1 | Khám & dịch vụ tại nhà | ✅ | Bản đầu (23/12/2026): bệnh nhân gửi yêu cầu trên app, sàng lọc dấu hiệu cấp cứu (→ gọi 115), phân công nhân viên, trạng thái chuyến đi, checklist theo SOP, kế hoạch chăm sóc nhiều buổi. |
+| 3.2 | Khám từ xa | ✅ | Thêm danh mục bệnh được khám từ xa (17 mục, admin sửa được) và bước đồng ý trước khi gọi, hiệu lực 24h (23/12/2026). |
 | 4 | Liên thông & pháp lý | ⬜ | Chưa làm: đơn thuốc quốc gia, ký số bệnh án, hóa đơn điện tử, XML BHYT (QĐ 130), VNPay/MoMo, LIS/PACS (HL7/DICOM/FHIR), VNeID, CMS tự sàng lọc, báo cáo sự cố y khoa, chỉ tiêu chất lượng. Phụ thuộc quyết định Gói A. |
 
 ### Quyết định đang chờ lãnh đạo
@@ -87,14 +87,15 @@ Bản thiết kế `D-CARE – Website & Mobile App.html` (38 màn) là trang đ
 
 ## 3. Đề xuất thứ tự làm tiếp
 
-1. **1.9 Hình thức khám** (thêm cột trên `appointments`, lọc trên portal). Đây là điều kiện để làm 3.1.
-2. **1.5 Tự tạo lịch hẹn tái khám** từ `follow_up_date` khi hoàn tất bệnh án.
-3. **1.7 File/ảnh kết quả CLS** (đã có sẵn `/upload` MinIO và mẫu đính kèm từ chat).
-4. **2.7 Gói thành viên có hiệu lực + miễn phí dịch vụ trong gói** khi thu ngân.
-5. **2.6 Theo dõi sau khám**: nhắc uống thuốc bằng thông báo đẩy (đã có FCM), việc gọi 48h, khảo sát.
-6. **3.2 Bổ sung**: danh mục bệnh khám từ xa và bước đồng ý.
-7. **3.1 Dịch vụ tại nhà**.
-8. **1.10 SMS/Zalo/OTP**: cần chọn nhà cung cấp và có tài khoản.
+Đã làm xong 1.5, 1.7, 1.9, 2.2, 2.6, 3.1, 3.2 (23/12/2026). Còn lại, theo quyết định ngày 23/12/2026:
+
+- **1.10 SMS/Zalo/OTP**: chưa làm.
+- **2.7 Miễn phí dịch vụ trong gói khi thu ngân**: chưa làm.
+- **Ảnh/file trên MinIO**: tạm giữ bucket public.
+- **DICOM (D-RADS/D-SONO)**: để sau.
+- **Mục 4 Liên thông & pháp lý**: chờ quyết định Gói A.
+
+Các bước đưa lên production: [CHECKLIST-TRIEN-KHAI-PRODUCTION.md](./CHECKLIST-TRIEN-KHAI-PRODUCTION.md).
 
 ---
 
