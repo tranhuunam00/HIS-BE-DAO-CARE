@@ -8,6 +8,8 @@ services:
     environment:
       # Mỗi lần deploy (push main) container khởi động sẽ tự chạy migration còn thiếu, trong 1 transaction
       DATABASE_MIGRATIONS_RUN: "true"
+      # D-RADS production mặc định (khoá DRADS_PARTNER_ID / DRADS_API_SECRET / DRADS_WEBHOOK_SECRET vẫn đặt trong .env trên VPS)
+      DRADS_API_URL: ${DRADS_API_URL:-https://api.home-care.vn}
     ports:
       - "${HOST_PORT:-6201}:${PORT:-5000}"
     extra_hosts:
