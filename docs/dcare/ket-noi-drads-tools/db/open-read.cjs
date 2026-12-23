@@ -3,6 +3,7 @@
 const HIS = 'C:/Users/Admin/Desktop/HIS/HIS-BE-DAO-CARE/';
 process.chdir(HIS);
 process.env.INTEGRATION_SYNC_DISABLED = 'true';
+process.env.POST_VISIT_JOB_DISABLED = 'true';
 require(HIS + 'node_modules/dotenv').config({ path: HIS + '.env' });
 const fs = require('fs');
 const { NestFactory } = require(HIS + 'node_modules/@nestjs/core');

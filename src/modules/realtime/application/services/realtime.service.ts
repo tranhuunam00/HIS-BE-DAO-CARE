@@ -32,6 +32,8 @@ import { PATIENT_ROLE_NAME } from '../../../auth/domain/constants/auth.constants
 import { FcmPushService } from '../../infrastructure/services/fcm-push.service';
 import { StaffOrmEntity } from '../../../org/infrastructure/database/staff.entity';
 
+const VISIT_NOT_FOUND_MESSAGE = 'Không tìm thấy lượt khám của người bệnh này';
+
 export interface ConversationView extends CareConversationOrmEntity {
   patientName?: string | null;
   patientPhone?: string | null;
@@ -568,7 +570,18 @@ export class RealtimeService {
     await this.patientAccess.assertCanAccessPatient(user, dto.patientId);
     const repo = this.dataSource.getRepository(ConsultationRatingOrmEntity);
     let saved: ConsultationRatingOrmEntity | null = null;
-    if (dto.telehealthSessionId) {
+    if (dto.visitId) {
+      const visit = await this.findPatientVisit(dto.patientId, dto.visitId);
+      dto.doctorId = dto.doctorId ?? visit.doctorId ?? undefined;
+      const existing = await repo.findOneBy({ visitId: dto.visitId });
+      if (existing) {
+        existing.rating = dto.rating;
+        existing.tags = dto.tags ?? [];
+        existing.comment = dto.comment?.trim() || null;
+        saved = await repo.save(existing);
+      }
+    }
+    if (!saved && dto.telehealthSessionId) {
       const existing = await repo.findOneBy({ telehealthSessionId: dto.telehealthSessionId });
       if (existing) {
         existing.rating = dto.rating;
@@ -593,6 +606,7 @@ export class RealtimeService {
           doctorId: dto.doctorId ?? null,
           appointmentId: dto.appointmentId ?? null,
           telehealthSessionId: dto.telehealthSessionId ?? null,
+          visitId: dto.visitId ?? null,
           rating: dto.rating,
           tags: dto.tags ?? [],
           comment: dto.comment?.trim() || null,
@@ -602,6 +616,25 @@ export class RealtimeService {
     }
     await this.syncDoctorFiveStarRate(saved.doctorId ?? dto.doctorId);
     return saved;
+  }
+
+  /** Đánh giá người bệnh đã gửi cho 1 lượt khám (rating = null nếu chưa đánh giá; trả object để client không phải đọc body rỗng) */
+  async getVisitRating(user: RequestUser, patientId: string, visitId: string) {
+    await this.patientAccess.assertCanAccessPatient(user, patientId);
+    await this.findPatientVisit(patientId, visitId);
+    const r = await this.dataSource.getRepository(ConsultationRatingOrmEntity).findOneBy({ visitId });
+    return { visitId, rating: r?.rating ?? null, tags: r?.tags ?? [], comment: r?.comment ?? null, createdAt: r?.createdAt ?? null };
+  }
+
+  /** Lượt khám phải thuộc đúng người bệnh – chặn đánh giá hộ lượt khám của người khác */
+  private async findPatientVisit(patientId: string, visitId: string): Promise<{ doctorId: string | null }> {
+    const rows: Array<{ doctor_id: string | null }> = await this.dataSource.query(
+      `SELECT CASE WHEN "current_doctor_id" ~ '^[0-9a-fA-F-]{36}$' THEN "current_doctor_id" END AS doctor_id
+       FROM "his"."patient_visits" WHERE "id" = $1 AND "patient_id" = $2`,
+      [visitId, patientId],
+    );
+    if (!rows.length) throw new NotFoundException(VISIT_NOT_FOUND_MESSAGE);
+    return { doctorId: rows[0].doctor_id };
   }
 
   async getRatingSummary(doctorId?: string) {

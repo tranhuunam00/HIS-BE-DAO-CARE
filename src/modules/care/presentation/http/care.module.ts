@@ -61,6 +61,13 @@ import { StaffProfileController } from './controllers/staff-profile.controller';
 import { StaffProfileChangeOrmEntity } from '../../infrastructure/database/staff-profile-change.entity';
 import { StaffProfileRepository } from '../../infrastructure/repositories/staff-profile.repository';
 import { IStaffProfileRepositoryToken } from '../../domain/repositories/staff-profile.repository.interface';
+import { FollowUpCallOrmEntity } from '../../infrastructure/database/follow-up-call.entity';
+import { FollowUpCallRepository } from '../../infrastructure/repositories/follow-up-call.repository';
+import { IFollowUpCallRepositoryToken } from '../../domain/repositories/follow-up-call.repository.interface';
+import { ListFollowUpCallsUseCase, UpdateFollowUpCallUseCase } from '../../application/use-cases/follow-up-call.use-cases';
+import { FollowUpCallController } from './controllers/follow-up-call.controller';
+import { PostVisitJobService } from '../../infrastructure/services/post-visit-job.service';
+import { RealtimeModule } from '../../../realtime/presentation/http/realtime.module';
 import {
   CancelProfileChangeUseCase,
   GetMyStaffProfileUseCase,
@@ -82,11 +89,14 @@ import {
       ScreeningResultOrmEntity,
       MedicationIntakeOrmEntity,
       StaffProfileChangeOrmEntity,
+      FollowUpCallOrmEntity,
     ]),
+    RealtimeModule,
   ],
   // CareStaffController trước để /care/panel không bị route khác bắt nhầm
   controllers: [
     CareStaffController,
+    FollowUpCallController,
     StaffProfileController,
     CareController,
     CarePartnerController,
@@ -97,6 +107,10 @@ import {
     { provide: ICareAccessToken, useExisting: PatientAccessService },
     { provide: ICareClockToken, useValue: { now: () => new Date() } },
     StorageService,
+    { provide: IFollowUpCallRepositoryToken, useClass: FollowUpCallRepository },
+    ListFollowUpCallsUseCase,
+    UpdateFollowUpCallUseCase,
+    PostVisitJobService,
     GetMyHouseholdUseCase,
     GetHouseholdUseCase,
     CreateHouseholdUseCase,

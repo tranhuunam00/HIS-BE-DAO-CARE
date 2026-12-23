@@ -170,6 +170,10 @@ export class ConsultationRatingOrmEntity {
   @Column({ name: 'appointment_id', type: 'uuid', nullable: true })
   appointmentId: string | null;
 
+  /** Đánh giá sau lượt khám tại phòng khám (mời qua thông báo VISIT_SURVEY) */
+  @Column({ name: 'visit_id', type: 'uuid', nullable: true })
+  visitId: string | null;
+
   @Column({ name: 'telehealth_session_id', type: 'uuid', nullable: true })
   telehealthSessionId: string | null;
 

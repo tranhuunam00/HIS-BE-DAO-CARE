@@ -106,6 +106,10 @@ export class SubmitConsultationRatingDto {
   @IsUUID('4')
   telehealthSessionId?: string;
 
+  @IsOptional()
+  @IsUUID('4')
+  visitId?: string;
+
   @IsInt()
   @Min(1)
   @Max(5)

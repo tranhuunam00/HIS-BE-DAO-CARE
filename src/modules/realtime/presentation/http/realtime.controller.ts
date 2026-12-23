@@ -10,7 +10,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../auth/presentation/http/guards/jwt-auth.guard';
 import { CurrentUser } from '../../../auth/presentation/http/decorators/current-user.decorator';
 import type { RequestUser } from '../../../reception/infrastructure/services/patient-access.service';
@@ -168,6 +168,20 @@ export class RealtimeController {
     @Body() dto: SubmitConsultationRatingDto,
   ) {
     return this.service.submitRating(user, dto);
+  }
+
+  @Get('ratings/visit/:visitId')
+  @ApiOperation({ summary: 'Đánh giá đã gửi cho 1 lượt khám (rating = null nếu chưa đánh giá)' })
+  @ApiQuery({ name: 'patientId', required: true })
+  @ApiResponse({ status: 200, description: '{ visitId, rating, tags, comment, createdAt }' })
+  @ApiResponse({ status: 403, description: 'Không có quyền với hồ sơ' })
+  @ApiResponse({ status: 404, description: 'Lượt khám không thuộc người bệnh' })
+  getVisitRating(
+    @CurrentUser() user: RequestUser,
+    @Param('visitId', ParseUUIDPipe) visitId: string,
+    @Query('patientId', ParseUUIDPipe) patientId: string,
+  ) {
+    return this.service.getVisitRating(user, patientId, visitId);
   }
 
   @Get('ratings/summary')
