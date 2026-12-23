@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tích hợp bên thứ ba D-CARE</title>
+<meta name="claude:search" content="Kế hoạch tích hợp bên thứ ba cho hệ thống quản lý phòng khám: thông báo đẩy, thanh toán QR, hóa đơn điện tử, đơn thuốc quốc gia, ký số bệnh án, XML BHYT, máy xét nghiệm, PACS, CCCD, SMS Zalo. Trang tài liệu một cột với biểu đồ thanh lộ trình theo ngày công, bảng giấy tờ pháp lý cần chuẩn bị và hiện trạng. Giống một bản roadmap tích hợp hoặc kế hoạch triển khai.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0a1626);
+  --ink:light-dark(#0f1f33,#e8eef6);
+  --mute:light-dark(#526175,#9fb0c4);
+  --navy:#0f2d5c;
+  --teal:light-dark(#057f71,#3fc7b2);
+  --teal-soft:light-dark(#e3f4f1,#10302d);
+  --warn:light-dark(#c2410c,#ff8a5c);
+  --warn-soft:light-dark(#fff1e8,#3a1d10);
+  --line:light-dark(#dbe3ec,#22344b);
+  --panel:light-dark(#f4f7fa,#0f1f33);
+  --g-a:light-dark(#2f6fd6,#6aa0ff);
+  --g-n:light-dark(#64748b,#94a3b8);
+  --g-b:light-dark(#057f71,#3fc7b2);
+  --g-c:light-dark(#0f2d5c,#b9c8ff);
+}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 14px;font-weight:800;letter-spacing:-.01em}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 8px;font-weight:700}
+h3{font-size:18px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:72ch}
+a{color:var(--teal)}
+.note{font-size:14px;color:var(--mute)}
+.lead{font-size:18px;max-width:64ch}
+
+/* đầu trang */
+.hero{background:var(--navy);color:#fff}
+.hero .note{color:#b9c8dc}
+.hero a{color:#7fe3d2}
+.flag{display:inline-block;background:#ffffff1f;border-radius:6px;padding:4px 10px;font-size:14px;margin-bottom:16px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:24px;margin:28px 0 8px;border-top:1px solid #ffffff33;padding-top:20px}
+.figs b{display:block;font-size:clamp(30px,4vw,42px);line-height:1.05;font-weight:800;color:#7fe3d2}
+.figs span{font-size:15px;color:#d6e0ec}
+
+/* lộ trình */
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:var(--mute);margin:10px 0 18px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.gantt{display:grid;gap:10px}
+.row{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 4.5em;gap:12px;align-items:center}
+.row .lbl{font-size:15px;line-height:1.3}
+.row .lbl small{display:block;color:var(--mute);font-size:13px}
+.track{height:22px;background:var(--panel);border-radius:5px;display:flex;overflow:hidden}
+.track .min{height:100%}
+.track .ext{height:100%;opacity:.35}
+.row .d{font-variant-numeric:tabular-nums;font-size:15px;text-align:right;color:var(--mute)}
+.row.law .lbl{font-weight:600}
+.row.law .lbl small{font-weight:400}
+.row.law .lbl::after{content:" · bắt buộc";color:var(--warn);font-weight:500;font-size:13px}
+.ga{background:var(--g-a)}.gn{background:var(--g-n)}.gb{background:var(--g-b)}.gc{background:var(--g-c)}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr) 3.5em}.row .track{grid-column:1/-1;grid-row:2}}
+
+/* hộp cảnh báo */
+.alert{background:var(--warn-soft);border-left:4px solid var(--warn);padding:16px 18px;border-radius:6px;margin:20px 0}
+.alert h3{color:var(--warn)}
+.ok{background:var(--teal-soft);border-left:4px solid var(--teal);padding:16px 18px;border-radius:6px;margin:20px 0}
+
+/* bảng */
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:12px 0}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--mute);font-size:14px;border-bottom:2px solid var(--line)}
+td b{font-weight:600}
+.tag{display:inline-block;font-size:13px;padding:1px 8px;border-radius:99px;white-space:nowrap}
+.t-easy{background:var(--teal-soft);color:var(--teal)}
+.t-mid{background:var(--panel);color:var(--ink)}
+.t-hard{background:var(--warn-soft);color:var(--warn)}
+.alt{background:var(--panel)}
+.steps{list-style:none;padding:0;margin:16px 0;display:grid;gap:12px;counter-reset:s}
+.steps li{display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:12px;align-items:start}
+.steps li::before{counter-increment:s;content:counter(s);display:grid;place-items:center;width:2em;height:2em;border-radius:50%;background:var(--teal);color:#fff;font-weight:700;font-size:14px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px}
+ul{padding-left:1.2em;margin:8px 0}
+li{margin:4px 0}
+nav.scroll{display:flex;gap:6px;white-space:nowrap;padding-block:12px;border-bottom:1px solid var(--line)}
+nav.scroll a{flex:none;text-decoration:none;color:var(--ink);font-size:14px;padding:8px 12px;border-radius:99px;background:var(--panel)}
+nav.scroll a:focus-visible,a:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;background:var(--bg);z-index:2}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="wrap">
+    <span class="flag">Bản nội bộ · lập 23/12/2026 · thông tin pháp lý cần pháp chế xác nhận</span>
+    <h1>D-CARE tự xây HIS: 11 kết nối bên thứ ba, phần bắt buộc mất khoảng 27–35 ngày công</h1>
+    <p class="lead">Đã chốt tự xây phần mềm lõi HIS (Gói A), nên mọi liên thông với cơ quan nhà nước và nhà cung cấp do D-CARE tự làm. Phần mềm không cần chứng chỉ riêng; thứ cần là mã, tài khoản, hợp đồng và chữ ký số đứng tên <b>cơ sở khám</b> và <b>bác sĩ</b>. Thủ tục này phải chạy song song ngay từ bây giờ.</p>
+    <div class="figs">
+      <div><b>27–35</b><span>ngày công: nền tảng + phần luật bắt buộc</span></div>
+      <div><b>76–103</b><span>ngày công: toàn bộ 11 việc</span></div>
+      <div><b>31/12/2026</b><span>hạn bệnh án điện tử cho phòng khám theo bài tổng hợp TT 13/2025, cần xác nhận</span></div>
+    </div>
+    <p class="note">Ngày công tính cho 1 lập trình viên, chưa gồm thời gian chờ cấp mã, tài khoản, duyệt mẫu tin.</p>
+  </div>
+</header>
+
+<nav class="scroll band" style="padding-block:12px" aria-label="Mục lục">
+  <a href="#lo-trinh">Lộ trình</a>
+  <a href="#lam-ngay">Việc hành chính làm ngay</a>
+  <a href="#quyet-dinh">Quyết định</a>
+  <a href="#giay-to">Giấy tờ & chứng chỉ</a>
+  <a href="#chi-tiet">Chi tiết từng module</a>
+  <a href="#hien-trang">Hiện trạng</a>
+  <a href="#an-toan">An toàn dữ liệu</a>
+  <a href="#nen-tang">Nền tảng chung</a>
+  <a href="#nguon">Nguồn</a>
+</nav>
+
+<section class="band" id="lo-trinh">
+  <div class="wrap">
+    <h2>Lộ trình: làm phần luật bắt buộc trước, PACS để cuối</h2>
+    <p>Thứ tự đề xuất, mỗi thanh là số ngày công (phần đậm là mức thấp, phần nhạt là mức cao). Nếu hạn bệnh án điện tử 31/12/2026 là đúng, đưa <b>ký số bệnh án</b> lên đầu.</p>
+    <div class="legend">
+      <span><i class="ga"></i>Làm ngay, không cần hợp đồng</span>
+      <span><i class="gn"></i>Nền tảng chung</span>
+      <span><i class="gb"></i>Cần hợp đồng nhà cung cấp</span>
+      <span><i class="gc"></i>Liên thông pháp lý của HIS</span>
+    </div>
+    <div class="gantt">
+      <div class="row"><div class="lbl">1. Thông báo đẩy trên app<small>Firebase; sửa lỗi app chưa đăng ký token</small></div><div class="track"><div class="min ga" style="width:15%"></div><div class="ext ga" style="width:5%"></div></div><div class="d">3–4</div></div>
+      <div class="row"><div class="lbl">2. Nền tảng tích hợp chung<small>cấu hình, khóa mã hóa, nhật ký, gửi lại</small></div><div class="track"><div class="min gn" style="width:20%"></div><div class="ext gn" style="width:5%"></div></div><div class="d">4–5</div></div>
+      <div class="row law"><div class="lbl">3. Hóa đơn điện tử<small>VNPT, Viettel, MISA, BKAV</small></div><div class="track"><div class="min gb" style="width:30%"></div><div class="ext gb" style="width:10%"></div></div><div class="d">6–8</div></div>
+      <div class="row law"><div class="lbl">4. Đơn thuốc quốc gia<small>donthuocquocgia.vn, QĐ 808</small></div><div class="track"><div class="min gc" style="width:30%"></div><div class="ext gc" style="width:10%"></div></div><div class="d">6–8</div></div>
+      <div class="row"><div class="lbl">5. Thanh toán QR + tự đối soát<small>PayOS, SePay, Casso hoặc VNPay</small></div><div class="track"><div class="min gb" style="width:30%"></div><div class="ext gb" style="width:10%"></div></div><div class="d">6–8</div></div>
+      <div class="row law"><div class="lbl">6. Ký số bệnh án<small>chứng thư số bác sĩ, TT 13/2025</small></div><div class="track"><div class="min gc" style="width:40%"></div><div class="ext gc" style="width:10%"></div></div><div class="d">8–10</div></div>
+      <div class="row"><div class="lbl">7. XML BHYT<small>chỉ khi cơ sở khám BHYT, QĐ 130</small></div><div class="track"><div class="min gc" style="width:75%"></div><div class="ext gc" style="width:25%"></div></div><div class="d">15–20</div></div>
+      <div class="row"><div class="lbl">8. Máy xét nghiệm (LIS)<small>HL7 v2 / ASTM</small></div><div class="track"><div class="min gc" style="width:50%"></div><div class="ext gc" style="width:25%"></div></div><div class="d">10–15</div></div>
+      <div class="row"><div class="lbl">9. Đọc CCCD tại quầy<small>VNeID làm sau, cần Bộ Công an cho phép</small></div><div class="track"><div class="min gc" style="width:15%"></div><div class="ext gc" style="width:5%"></div></div><div class="d">3–4</div></div>
+      <div class="row"><div class="lbl">10. SMS / Zalo ZNS<small>đang ở trạng thái "chưa làm" từ 23/12</small></div><div class="track"><div class="min gb" style="width:25%"></div><div class="ext gb" style="width:5%"></div></div><div class="d">5–6</div></div>
+      <div class="row"><div class="lbl">11. PACS / DICOM<small>đã quyết định để sau</small></div><div class="track"><div class="min gc" style="width:50%"></div><div class="ext gc" style="width:25%"></div></div><div class="d">10–15</div></div>
+    </div>
+    <p class="note" style="margin-top:14px">Thứ tự 1–4 và 6 cộng lại 27–35 ngày công; cả 11 việc 76–103 ngày công. Ví/cổng thẻ trong app (VNPay, MoMo) không tính, mỗi cổng thêm 5–6 ngày.</p>
+  </div>
+</section>
+
+<section class="band alt" id="lam-ngay">
+  <div class="wrap">
+    <h2>Việc hành chính phải bắt đầu ngay, vì chờ lâu hơn viết code</h2>
+    <p>Trong lúc chờ, đội dev làm thông báo đẩy, nền tảng chung, và viết code theo đặc tả API rồi thử trên môi trường thử.</p>
+    <ol class="steps">
+      <li><div><b>Hỏi Sở Y tế về hạn hồ sơ bệnh án điện tử</b> cho phòng khám (bài tổng hợp TT 13/2025 ghi 31/12/2026) và <b>xin mã liên thông đơn thuốc</b> cho từng cơ sở và từng bác sĩ kê đơn.</div></li>
+      <li><div><b>Chọn đơn vị chữ ký số</b> (Viettel-CA, VNPT SmartCA, FPT-CA…), mua <b>chứng thư số cho từng bác sĩ</b> và chữ ký số cho công ty (dùng cho hóa đơn điện tử).</div></li>
+      <li><div><b>Chốt có khám BHYT không.</b> Nếu có: ký hợp đồng khám chữa bệnh BHYT với BHXH tỉnh, xin tài khoản cổng giám định, chuẩn bị danh mục dịch vụ và thuốc theo mã BHYT.</div></li>
+      <li><div><b>Chọn nhà cung cấp hóa đơn điện tử</b> và cổng thanh toán, xin tài khoản thử.</div></li>
+      <li><div><b>Lập hồ sơ bảo vệ dữ liệu cá nhân và an toàn thông tin</b> cho hệ thống (dữ liệu sức khỏe là dữ liệu nhạy cảm), sau khi xử lý 2 điểm ở mục An toàn dữ liệu.</div></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band" id="quyet-dinh">
+  <div class="wrap">
+    <h2>Một quyết định đã chốt, hai câu hỏi còn mở</h2>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>#</th><th>Câu hỏi</th><th>Trạng thái</th><th>Ảnh hưởng</th></tr></thead>
+        <tbody>
+          <tr><td>Q1</td><td><b>Tự xây HIS hay thuê HIS SaaS</b></td><td><span class="tag t-easy">Đã chốt 23/12/2026: tự xây</span></td><td>Toàn bộ liên thông pháp lý do D-CARE làm. Thiết kế ban đầu ghi "thuê SaaS" cho Gói A.</td></tr>
+          <tr><td>Q2</td><td><b>Chọn nhà cung cấp</b> hóa đơn điện tử, chữ ký số, thanh toán, SMS/Zalo</td><td><span class="tag t-hard">Chưa chốt</span></td><td>Không có tài khoản thật thì chỉ làm được đến môi trường thử.</td></tr>
+          <tr><td>Q3</td><td><b>Các cơ sở có khám BHYT không</b></td><td><span class="tag t-hard">Chưa chốt</span></td><td>Nếu không, bỏ việc 7 (XML BHYT), bớt 15–20 ngày công.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="giay-to">
+  <div class="wrap">
+    <h2>Phần mềm không cần chứng chỉ riêng; cơ sở và bác sĩ cần mã, tài khoản, chữ ký số</h2>
+    <p>Về kỹ thuật, phần lớn là gọi API hoặc xuất XML theo chuẩn đã công bố. Phần khó là thủ tục xin cấp và chuẩn dữ liệu.</p>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>Liên thông</th><th>Độ khó kỹ thuật</th><th>Cần có · ai cấp</th><th>Căn cứ · ghi chú</th></tr></thead>
+        <tbody>
+          <tr><td><b>Đơn thuốc quốc gia</b></td><td><span class="tag t-easy">Dễ – trung bình</span></td><td>Mã liên thông của cơ sở và của từng bác sĩ kê đơn · Sở Y tế, qua cổng donthuocquocgia.vn</td><td>API theo QĐ 808/QĐ-BYT. Ký số đơn thuốc theo QĐ 425/QĐ-BYT (2025). Phiên đăng nhập API có hạn 7 ngày.</td></tr>
+          <tr><td><b>Bệnh án điện tử + ký số</b></td><td><span class="tag t-mid">Trung bình</span></td><td>Chứng thư số cho từng bác sĩ · đơn vị CA được cấp phép. Cơ sở tự đánh giá đáp ứng yêu cầu</td><td>TT 13/2025/TT-BYT (hiệu lực 21/7/2025, thay TT 46/2018). Bệnh viện xong trước 30/9/2025; cơ sở khác theo bài tổng hợp là 31/12/2026, cần đọc văn bản gốc.</td></tr>
+          <tr><td><b>XML BHYT</b></td><td><span class="tag t-hard">Khó nhất</span></td><td>Hợp đồng khám chữa bệnh BHYT, tài khoản cổng giám định · BHXH tỉnh</td><td>QĐ 130/QĐ-BYT và các quyết định sửa đổi (4750, 3176). Chuẩn dữ liệu lớn, phải map danh mục. Cổng này cũng dùng để tra thẻ BHYT.</td></tr>
+          <tr><td><b>Hóa đơn điện tử</b></td><td><span class="tag t-easy">Dễ</span></td><td>Hợp đồng nhà cung cấp hóa đơn, chữ ký số của công ty</td><td>NĐ 123/2020. Nhà cung cấp lo phần gửi cơ quan thuế; D-CARE chỉ gọi API của họ.</td></tr>
+          <tr><td><b>Đọc CCCD gắn chip</b></td><td><span class="tag t-easy">Dễ</span></td><td>Mua đầu đọc</td><td>Chỉ đọc để điền hồ sơ nhanh.</td></tr>
+          <tr><td><b>Đăng nhập / xác thực VNeID</b></td><td><span class="tag t-mid">Trung bình</span></td><td>Bộ Công an (C06) cho phép kết nối</td><td>Thủ tục lâu, chưa chắc được duyệt; để sau cùng.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="chi-tiet">
+  <div class="wrap">
+    <h2>Chi tiết từng module</h2>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>Module</th><th>Việc cần làm</th><th>Nhà cung cấp / đối tác</th><th>Ngày công</th></tr></thead>
+        <tbody>
+          <tr><td><b>Thông báo đẩy (Firebase)</b></td><td>Cài <code>@capacitor/push-notifications</code>; xin quyền, gọi <code>registerPushToken</code> sau đăng nhập, xoá khi đăng xuất; bấm thông báo mở đúng màn; cấu hình iOS (APNs); thử nhắc thuốc khi app đã tắt trên máy thật.</td><td>Project Firebase, <code>google-services.json</code>; khóa APNs cần tài khoản Apple Developer</td><td>3–4</td></tr>
+          <tr><td><b>Hóa đơn điện tử</b></td><td>Xuất hóa đơn khi thu tiền, gửi email/app cho bệnh nhân, huỷ và điều chỉnh hóa đơn.</td><td>VNPT, Viettel S-Invoice, MISA meInvoice, BKAV</td><td>6–8</td></tr>
+          <tr><td><b>Đơn thuốc quốc gia</b></td><td>Gửi đơn sau khi bác sĩ ký, lưu mã đơn, in mã trên đơn thuốc.</td><td>Cổng donthuocquocgia.vn</td><td>6–8</td></tr>
+          <tr><td><b>Thanh toán QR + đối soát</b></td><td>QR VietQR đúng số tiền và mã lượt khám; webhook ngân hàng báo có tiền → hóa đơn tự sang Đã thu; màn đối soát cuối ngày. Dùng tại quầy và trên app (đặt lịch, gói thành viên, khám tại nhà).</td><td>PayOS, SePay, Casso (phí thấp) hoặc VNPay (cổng thẻ)</td><td>6–8</td></tr>
+          <tr><td><b>Ví/cổng thẻ trong app</b></td><td>Thanh toán thẻ/ví trong app, hoàn tiền khi huỷ lịch. Chỉ khi cần ngoài QR.</td><td>VNPay, MoMo</td><td>5–6 mỗi cổng</td></tr>
+          <tr><td><b>Ký số bệnh án</b></td><td>Nút "Ký số & hoàn tất" hiện chỉ khóa bệnh án, chưa ký số thật. Cần ký bằng chữ ký số của bác sĩ (USB token hoặc ký từ xa), lưu file đã ký.</td><td>Viettel-CA, VNPT SmartCA, FPT-CA</td><td>8–10</td></tr>
+          <tr><td><b>XML BHYT</b></td><td>Xuất dữ liệu khám chữa bệnh theo các bảng XML, đẩy lên cổng giám định, xử lý dữ liệu bị trả về.</td><td>Cổng giám định BHXH</td><td>15–20</td></tr>
+          <tr><td><b>LIS – máy xét nghiệm</b></td><td>Gửi chỉ định xuống máy, nhận kết quả tự động vào kết quả CLS thay cho nhập tay.</td><td>Phần mềm trung gian của hãng máy, HL7 v2 / ASTM</td><td>10–15</td></tr>
+          <tr><td><b>CCCD / VNeID</b></td><td>Đọc CCCD tại quầy tiếp đón để điền hồ sơ (3–4 ngày); xác thực qua VNeID khi được cấp phép.</td><td>Đầu đọc CCCD; Bộ Công an</td><td>5–8</td></tr>
+          <tr><td><b>SMS / Zalo ZNS</b></td><td>Xác nhận và nhắc lịch, OTP đặt lịch không cần tài khoản, gửi link kết quả. Ưu tiên Zalo ZNS, SMS khi không gửi được Zalo. Mẫu tin phải được duyệt trước.</td><td>Zalo OA + ZNS; eSMS, SpeedSMS, Viettel, VNPT</td><td>5–6</td></tr>
+          <tr><td><b>PACS / DICOM</b></td><td>Lưu và xem ảnh DICOM; liên quan D-RADS, D-SONO.</td><td>Orthanc (mã nguồn mở) hoặc PACS thuê, DICOMweb</td><td>10–15</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="hien-trang">
+  <div class="wrap">
+    <h2>Hiện trạng: đã có D-RADS, video, email; thông báo đẩy chưa chạy được trên điện thoại</h2>
+    <div class="alert">
+      <h3>App chưa bao giờ nhận được thông báo đẩy khi đã đóng</h3>
+      <p style="margin:0">Backend gửi được qua Firebase, nhưng app có hàm <code>registerPushToken</code> mà không chỗ nào gọi, chưa cài plugin push, chưa có <code>google-services.json</code>. Nhắc uống thuốc, lịch khám tại nhà, mời đánh giá hiện chỉ đến khi bệnh nhân đang mở app. Vì vậy đây là việc số 1.</p>
+    </div>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>Dịch vụ</th><th>Đã có</th><th>Còn thiếu</th></tr></thead>
+        <tbody>
+          <tr><td><b>D-RADS / D-SONO</b></td><td>Chạy production: tạo ca, SSO, nhận kết quả qua webhook, outbox gửi lại</td><td>DICOM (để sau)</td></tr>
+          <tr><td><b>Firebase</b></td><td>Backend gửi được, bật khi có <code>FIREBASE_SERVICE_ACCOUNT_JSON</code></td><td>Phía app (xem trên)</td></tr>
+          <tr><td><b>Email</b></td><td>Gmail OAuth, mã xác thực cho bệnh nhân</td><td>—</td></tr>
+          <tr><td><b>Đăng nhập Google</b></td><td>Có</td><td>—</td></tr>
+          <tr><td><b>Video</b></td><td>coturn trên VPS</td><td>—</td></tr>
+          <tr><td><b>MinIO</b></td><td>Bucket public</td><td>Tạm giữ (quyết định 23/12/2026)</td></tr>
+          <tr><td><b>Thanh toán</b></td><td>Thu ngân ghi Tiền mặt / Chuyển khoản / Thẻ, đối soát tay</td><td>QR động, tự xác nhận đã nhận tiền</td></tr>
+          <tr><td><b>SMS / Zalo</b></td><td>Không có</td><td>Quyết định 23/12/2026: chưa làm</td></tr>
+          <tr><td><b>Hóa đơn, đơn thuốc quốc gia, ký số, BHYT, LIS/PACS, VNeID</b></td><td>Không có</td><td>Theo lộ trình</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="an-toan">
+  <div class="wrap">
+    <h2>An toàn dữ liệu: hai điểm hiện tại sẽ không qua được khi đánh giá</h2>
+    <p>Dữ liệu sức khỏe là dữ liệu cá nhân nhạy cảm: cơ sở cần hồ sơ đánh giá tác động xử lý dữ liệu cá nhân, và hệ thống thường phải được xác định cấp độ an toàn thông tin. Phần này viết theo hiểu biết chung, chưa tra văn bản hiện hành.</p>
+    <div class="cols">
+      <div class="alert" style="margin:0"><h3>DB production dùng chung với dev</h3><p style="margin:0">D-CARE và D-RADS production đang dùng cùng database với môi trường dev, nên dữ liệu test và dữ liệu bệnh nhân thật nằm chung. Cần tách trước khi lập hồ sơ.</p></div>
+      <div class="alert" style="margin:0"><h3>File kết quả ở bucket MinIO public</h3><p style="margin:0">Ai có đường dẫn đều mở được file kết quả CLS. Cần chuyển sang bucket riêng tư và link có hạn.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="nen-tang">
+  <div class="wrap">
+    <h2>Nền tảng chung làm một lần, mọi kết nối dùng lại</h2>
+    <div class="cols">
+      <div>
+        <h3>Giai đoạn 0 (4–5 ngày công)</h3>
+        <ul>
+          <li>Mỗi nhà cung cấp một <code>system_code</code> trong bảng <code>integration_systems</code> đã có, thêm cấu hình (URL, mã đối tác, sandbox/thật).</li>
+          <li>Khóa bí mật mã hóa khi lưu DB, dùng lại cách AES-256-GCM của D-RADS.</li>
+          <li>Bảng nhật ký gọi ra/gọi vào để tra soát.</li>
+          <li>Outbox gửi lại có giãn cách, quá số lần thì báo admin.</li>
+          <li>Webhook vào: kiểm chữ ký, chống gửi trùng.</li>
+          <li>Màn "Kết nối bên thứ ba" cho admin: bật/tắt, nhập khóa, kiểm tra kết nối, xem nhật ký.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Quy tắc cho mọi module</h3>
+        <ul>
+          <li>Tắt mặc định, bật theo chi nhánh.</li>
+          <li>Không ghi khóa vào mã nguồn hay <code>docker-compose</code>.</li>
+          <li>Luôn có chế độ thử và test tự động với dịch vụ giả lập.</li>
+          <li>Lỗi phía đối tác không chặn nghiệp vụ: thu ngân vẫn thu, bác sĩ vẫn kê đơn; việc gửi đi nằm trong outbox.</li>
+          <li>Ghi nhật ký mọi lần gọi để đối soát.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer class="band" id="nguon">
+  <div class="wrap">
+    <h2>Nguồn</h2>
+    <ul class="note">
+      <li><a href="https://syt.travinh.gov.vn/SiteFolders/syt/4923/2022/Quy%E1%BA%BFt%20%C4%91%E1%BB%8Bnh%20808%20-%20H%C6%B0%E1%BB%9Bng%20d%E1%BA%ABn%20k%C3%AAt%20n%E1%BB%91i%20h%E1%BB%87%20th%E1%BB%91ng%20%C4%90TQG.pdf">QĐ 808/QĐ-BYT – hướng dẫn kết nối Đơn thuốc quốc gia (Sở Y tế Trà Vinh)</a></li>
+      <li><a href="https://soyte.hatinh.gov.vn/upload/1000030/20260730/Huong_dan_ke_don_thuoc_dien_tu_843bc593d0.pdf">Hướng dẫn kê đơn thuốc điện tử – Sở Y tế Hà Tĩnh</a></li>
+      <li><a href="https://luatvietnam.vn/y-te/quyet-dinh-425-qd-byt-2025-quy-che-an-ninh-mang-he-thong-quan-ly-ke-don-thuoc-ban-thuoc-theo-don-391009-d1.html">QĐ 425/QĐ-BYT 2025 – quy chế an ninh mạng hệ thống kê đơn</a></li>
+      <li><a href="https://luatvietnam.vn/y-te/thong-tu-13-2025-tt-byt-huong-dan-trien-khai-ho-so-benh-an-dien-tu-tu-bo-y-te-402396-d1.html">Thông tư 13/2025/TT-BYT – LuatVietnam</a></li>
+      <li><a href="https://pbgdpl.cantho.gov.vn/lo-trinh-trien-khai-ho-so-benh-an-dien-tu">Lộ trình triển khai hồ sơ bệnh án điện tử – Cần Thơ</a></li>
+      <li><a href="https://caselaw.vn/bai-viet/ho-so-benh-an-dien-tu-bat-buoc-trien-khai-cham-nhat-tu-30-9-2025-theo-thong-tu-13-2025-tt-byt">Hồ sơ bệnh án điện tử theo TT 13/2025 – Caselaw</a></li>
+      <li><a href="https://syt.dongnai.gov.vn/Lists/Vn%20bn/Attachments/9430/419%20TTTTYTQG.pdf">Văn bản về liên thông dữ liệu giám định BHYT – Sở Y tế Đồng Nai</a></li>
+      <li><a href="https://cntt.pnt.edu.vn/api/upload/20250605g3w130_QD-BYT_chuandinh_dang_du_lieu_dau_ra.doc">QĐ 130/QĐ-BYT – chuẩn dữ liệu đầu ra</a></li>
+    </ul>
+    <p class="note">Bản markdown cùng nội dung trong repo: <code>docs/dcare/KE-HOACH-BEN-THU-3.md</code>.</p>
+  </div>
+</footer>
+
+</body>
+</html>
