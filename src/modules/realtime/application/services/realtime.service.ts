@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, IsNull, Repository } from 'typeorm';
@@ -30,6 +31,7 @@ import { PatientOrmEntity } from '../../../reception/infrastructure/database/pat
 import { UserOrmEntity } from '../../../auth/infrastructure/database/user.entity';
 import { PATIENT_ROLE_NAME } from '../../../auth/domain/constants/auth.constants';
 import { FcmPushService } from '../../infrastructure/services/fcm-push.service';
+import { TelehealthConsentService } from './telehealth-consent.service';
 import { StaffOrmEntity } from '../../../org/infrastructure/database/staff.entity';
 
 const VISIT_NOT_FOUND_MESSAGE = 'Không tìm thấy lượt khám của người bệnh này';
@@ -58,6 +60,7 @@ export class RealtimeService {
     private readonly dataSource: DataSource,
     private readonly patientAccess: PatientAccessService,
     private readonly fcmPush: FcmPushService,
+    @Optional() private readonly consentService?: TelehealthConsentService,
   ) {}
 
   private isPatient(user: RequestUser): boolean {
@@ -301,6 +304,7 @@ export class RealtimeService {
 
   async getOrOpenPatientSession(user: RequestUser, patientId: string): Promise<TelehealthSessionOrmEntity> {
     await this.patientAccess.assertCanAccessPatient(user, patientId);
+    const consent = (await this.consentService?.requireConsentForPatient(user, patientId)) ?? null;
     const inflight = this.openingSessionLocks.get(patientId);
     if (inflight) return inflight;
 
@@ -309,8 +313,13 @@ export class RealtimeService {
         where: { patientId, status: In(['WAITING', 'ACTIVE']) },
         order: { createdAt: 'DESC' },
       });
-      if (active) return active;
-      return this.createTelehealthSession(user, { patientId });
+      const session = active ?? (await this.createTelehealthSession(user, { patientId }));
+      if (consent && session.consentId !== consent.id) {
+        session.consentId = consent.id;
+        session.conditionName = consent.conditionName;
+        await this.sessionRepo.update(session.id, { consentId: consent.id, conditionName: consent.conditionName });
+      }
+      return session;
     })().finally(() => {
       this.openingSessionLocks.delete(patientId);
     });

@@ -12,6 +12,9 @@ import { FcmPushService } from '../../infrastructure/services/fcm-push.service';
 import { RealtimeService } from '../../application/services/realtime.service';
 import { RealtimeGateway } from '../ws/realtime.gateway';
 import { RealtimeController } from './realtime.controller';
+import { TelehealthConsentController } from './telehealth-consent.controller';
+import { TelehealthConsentService } from '../../application/services/telehealth-consent.service';
+import { TelehealthConditionOrmEntity, TelehealthConsentOrmEntity } from '../../infrastructure/database/telehealth-consent.entities';
 import { PatientEventsSubscriber } from '../../infrastructure/services/patient-events.subscriber';
 
 @Module({
@@ -22,12 +25,15 @@ import { PatientEventsSubscriber } from '../../infrastructure/services/patient-e
       TelehealthSessionOrmEntity,
       PushTokenOrmEntity,
       ConsultationRatingOrmEntity,
+      TelehealthConditionOrmEntity,
+      TelehealthConsentOrmEntity,
     ]),
   ],
-  controllers: [RealtimeController],
+  controllers: [TelehealthConsentController, RealtimeController],
   providers: [
     PatientAccessService,
     FcmPushService,
+    TelehealthConsentService,
     RealtimeService,
     RealtimeGateway,
     PatientEventsSubscriber,

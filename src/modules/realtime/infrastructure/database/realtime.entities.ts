@@ -124,6 +124,14 @@ export class TelehealthSessionOrmEntity {
   @Column({ name: 'call_summary', type: 'text', nullable: true })
   callSummary: string | null;
 
+  /** Đồng ý khám từ xa người bệnh đã ký trước khi vào phòng (mục 3.2) */
+  @Column({ name: 'consent_id', type: 'uuid', nullable: true })
+  consentId: string | null;
+
+  /** Lý do khám (bệnh trong danh mục) – bác sĩ thấy ngay khi nhận cuộc gọi */
+  @Column({ name: 'condition_name', type: 'varchar', length: 255, nullable: true })
+  conditionName: string | null;
+
   @Column({ name: 'created_by', type: 'uuid' })
   createdBy: string;
 
