@@ -26,5 +26,6 @@ export class Appointment {
     public readonly cancelledBy?: string | null,
     public readonly cancelledByPatient?: boolean | null,
     public readonly symptomImages: string[] = [],
+    public readonly visitMode: string = 'CLINIC',
   ) {}
 }

@@ -11,6 +11,7 @@ import {
   APPOINTMENT_STATUS,
   CODE_PREFIX,
   PATIENT_GENDER,
+  VISIT_MODE,
 } from '../../../../common/constants/workflow.constants';
 import {
   retryOnUniqueViolation,
@@ -66,6 +67,7 @@ export function mapAppointmentToDto(model: Appointment): AppointmentResponseDto 
     status: model.status,
     notes: model.notes,
     symptomImages: model.symptomImages ?? [],
+    visitMode: model.visitMode ?? VISIT_MODE.CLINIC,
     phone: model.phone,
     isGuest: model.isGuest,
     cancelReason: model.cancelReason ?? null,
@@ -132,7 +134,7 @@ export class ListAppointmentsUseCase {
     private readonly repository: IAppointmentRepository,
   ) {}
 
-  async execute(filters: { patientId?: string; branchId?: string; branchIds?: string[]; doctorId?: string; date?: string; status?: string; phone?: string; startDate?: string; endDate?: string }): Promise<AppointmentResponseDto[]> {
+  async execute(filters: { patientId?: string; branchId?: string; branchIds?: string[]; doctorId?: string; date?: string; status?: string; phone?: string; startDate?: string; endDate?: string; visitMode?: string }): Promise<AppointmentResponseDto[]> {
     const list = await this.repository.findAll(filters);
     return list.map(mapAppointmentToDto);
   }
@@ -221,6 +223,7 @@ export class CreateAppointmentUseCase {
       status: APPOINTMENT_STATUS.BOOKED,
       notes: dto.notes || null,
       symptomImages: (dto.symptomImages ?? []).map((u) => u.trim()).filter(Boolean),
+      visitMode: dto.visitMode ?? VISIT_MODE.CLINIC,
       phone: dto.phone || null,
       isGuest,
     }));

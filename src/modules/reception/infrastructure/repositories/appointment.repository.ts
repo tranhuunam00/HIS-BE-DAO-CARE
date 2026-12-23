@@ -41,10 +41,11 @@ export class AppointmentRepository implements IAppointmentRepository {
       entity.cancelledBy ?? null,
       entity.cancelledByPatient ?? null,
       entity.symptomImages ?? [],
+      entity.visitMode ?? 'CLINIC',
     );
   }
 
-  async findAll(filters: { patientId?: string; branchId?: string; branchIds?: string[]; doctorId?: string; date?: string; status?: string; phone?: string; startDate?: string; endDate?: string }): Promise<Appointment[]> {
+  async findAll(filters: { patientId?: string; branchId?: string; branchIds?: string[]; doctorId?: string; date?: string; status?: string; phone?: string; startDate?: string; endDate?: string; visitMode?: string }): Promise<Appointment[]> {
     const query = this.ormRepository.createQueryBuilder('appointment')
       .leftJoinAndSelect('appointment.patient', 'patient')
       .leftJoinAndSelect('appointment.doctor', 'doctor')
@@ -73,6 +74,9 @@ export class AppointmentRepository implements IAppointmentRepository {
       if (filters.endDate) {
         query.andWhere('appointment.appointmentDate <= :endDate', { endDate: filters.endDate });
       }
+    }
+    if (filters.visitMode) {
+      query.andWhere('appointment.visitMode = :visitMode', { visitMode: filters.visitMode });
     }
     if (filters.status) {
       query.andWhere('appointment.status = :status', { status: filters.status });

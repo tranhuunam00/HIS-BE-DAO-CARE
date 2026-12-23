@@ -34,6 +34,16 @@ export const APPOINTMENT_STATUS = {
   CANCELLED: 'CANCELLED',
 } as const;
 
+/** Hình thức khám của lịch hẹn (app/website chọn ở bước 1). */
+export const VISIT_MODE = {
+  CLINIC: 'CLINIC',
+  HOME: 'HOME',
+  REHAB: 'REHAB',
+  REMOTE: 'REMOTE',
+} as const;
+export type VisitMode = (typeof VISIT_MODE)[keyof typeof VISIT_MODE];
+export const VISIT_MODES: readonly VisitMode[] = Object.values(VISIT_MODE);
+
 export const ORDER_STATUS = {
   PENDING: 'PENDING',
   PAID: 'PAID',

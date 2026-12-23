@@ -3,7 +3,9 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsNotEmpty, IsOptional, IsString, IsUUID, IsDateString, IsIn, MaxLength, Matches, IsArray, ArrayMaxSize } from 'class-validator';
 import {
   APPOINTMENT_STATUS,
+  VISIT_MODES,
   type AppointmentStatus,
+  type VisitMode,
 } from '../../../../common/constants/workflow.constants';
 
 export class CreateAppointmentDto {
@@ -56,6 +58,11 @@ export class CreateAppointmentDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @ApiPropertyOptional({ description: 'Hình thức khám. Bỏ trống => CLINIC', enum: VISIT_MODES })
+  @IsOptional()
+  @IsIn(VISIT_MODES)
+  visitMode?: VisitMode;
 
   @ApiPropertyOptional({ description: 'Danh sách URL ảnh triệu chứng / chỉ số máy đo (tối đa 10 ảnh)', type: [String] })
   @IsOptional()
@@ -141,6 +148,11 @@ export class UpdateAppointmentDto {
   @IsString()
   notes?: string;
 
+  @ApiPropertyOptional({ description: 'Hình thức khám', enum: VISIT_MODES })
+  @IsOptional()
+  @IsIn(VISIT_MODES)
+  visitMode?: VisitMode;
+
   @ApiPropertyOptional({ description: 'Danh sách URL ảnh triệu chứng / chỉ số máy đo', type: [String] })
   @IsOptional()
   @IsArray()
@@ -220,6 +232,9 @@ export class AppointmentResponseDto {
 
   @ApiPropertyOptional({ type: [String], description: 'Ảnh triệu chứng / chỉ số máy đo' })
   symptomImages?: string[];
+
+  @ApiProperty({ enum: VISIT_MODES, description: 'Hình thức khám' })
+  visitMode: string;
 
   @ApiProperty({ required: false })
   phone: string | null;

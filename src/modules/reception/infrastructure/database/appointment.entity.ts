@@ -66,6 +66,10 @@ export class AppointmentOrmEntity {
   @Column({ type: 'text', nullable: true })
   notes: string | null;
 
+  /** CLINIC | HOME | REHAB | REMOTE (VISIT_MODE) */
+  @Column({ name: 'visit_mode', type: 'varchar', length: 20, default: 'CLINIC' })
+  visitMode: string;
+
   @Column({ name: 'symptom_images', type: 'jsonb', default: () => "'[]'" })
   symptomImages: string[];
 

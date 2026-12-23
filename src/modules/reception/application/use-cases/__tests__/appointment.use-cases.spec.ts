@@ -208,6 +208,41 @@ describe('AppointmentUseCases', () => {
     });
   });
 
+  describe('Hình thức khám (visitMode)', () => {
+    const base = {
+      patientId: 'patient-uuid-123',
+      branchId: 'branch-uuid-1',
+      appointmentDate: FUTURE_DATE,
+      startTime: '10:00',
+      endTime: '10:30',
+    };
+    const echoSave = async (d: any) => new Appointment(
+      'appt-mode', d.appointmentCode, d.patientId, d.branchId, d.doctorId, d.roomId, d.serviceId,
+      d.appointmentDate, d.startTime, d.endTime, d.status, d.notes, d.phone, d.isGuest,
+      new Date(), new Date(), undefined, undefined, undefined, undefined, null, null, null, null, null,
+      d.symptomImages, d.visitMode,
+    );
+
+    it('lưu đúng hình thức khám người bệnh chọn', async () => {
+      mockAppointmentRepository.save.mockImplementation(echoSave);
+      const result = await createAppointmentUseCase.execute({ ...base, visitMode: 'HOME' });
+      expect(mockAppointmentRepository.save).toHaveBeenCalledWith(expect.objectContaining({ visitMode: 'HOME' }));
+      expect(result.visitMode).toBe('HOME');
+    });
+
+    it('không chọn hình thức => khám tại phòng khám', async () => {
+      mockAppointmentRepository.save.mockImplementation(echoSave);
+      const result = await createAppointmentUseCase.execute(base);
+      expect(result.visitMode).toBe('CLINIC');
+    });
+
+    it('lọc danh sách theo hình thức khám', async () => {
+      mockAppointmentRepository.findAll.mockResolvedValue([]);
+      await listAppointmentsUseCase.execute({ visitMode: 'REMOTE' });
+      expect(mockAppointmentRepository.findAll).toHaveBeenCalledWith({ visitMode: 'REMOTE' });
+    });
+  });
+
   describe('ListAppointmentsUseCase', () => {
     it('should retrieve appointments with isGuest mapping', async () => {
       mockAppointmentRepository.findAll.mockResolvedValue([mockAppointment]);

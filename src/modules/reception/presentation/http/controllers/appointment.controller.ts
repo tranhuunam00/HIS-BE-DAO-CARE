@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Put, Param, Body, Query, UseGuards, Req, HttpCode } from '@nestjs/common';
+import { Controller, Get, Post, Put, Param, Body, Query, UseGuards, Req, HttpCode, BadRequestException } from '@nestjs/common';
+import { VISIT_MODES, type VisitMode } from '../../../../../common/constants/workflow.constants';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { DataSource } from 'typeorm';
 import { StaffAwareThrottlerGuard } from '../../../../../common/guards/keyed-throttler.guards';
@@ -60,7 +61,9 @@ export class AppointmentController {
   @ApiQuery({ name: 'phone', required: false, description: 'Lọc theo SĐT bệnh nhân' })
   @ApiQuery({ name: 'startDate', required: false, description: 'Lọc từ ngày (YYYY-MM-DD)' })
   @ApiQuery({ name: 'endDate', required: false, description: 'Lọc đến ngày (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'visitMode', required: false, enum: VISIT_MODES, description: 'Lọc theo hình thức khám' })
   @ApiResponse({ status: 200, type: [AppointmentResponseDto] })
+  @ApiResponse({ status: 400, description: 'visitMode không hợp lệ' })
   async getAll(
     @CurrentUser() user: RequestUser,
     @Query('patientId') patientId?: string,
@@ -71,13 +74,17 @@ export class AppointmentController {
     @Query('phone') phone?: string,
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
+    @Query('visitMode') visitMode?: string,
   ): Promise<AppointmentResponseDto[]> {
+    if (visitMode && !VISIT_MODES.includes(visitMode as VisitMode)) {
+      throw new BadRequestException('visitMode không hợp lệ');
+    }
     await this.patientAccess.assertCanAccessPatient(user, patientId);
     // Nhân sự chỉ thấy lịch hẹn thuộc chi nhánh trong phạm vi tài khoản
     const branchIds = this.patientAccess.isPatient(user)
       ? undefined
       : await resolveBranchFilter(this.dataSource, user as BranchScopedUser, branchId);
-    const appointments = await this.listAppointmentsUseCase.execute({ patientId, branchId, branchIds, doctorId, date, status, phone, startDate, endDate });
+    const appointments = await this.listAppointmentsUseCase.execute({ patientId, branchId, branchIds, doctorId, date, status, phone, startDate, endDate, visitMode });
     return this.patientAccess.redactForPatient(user, appointments);
   }
 
