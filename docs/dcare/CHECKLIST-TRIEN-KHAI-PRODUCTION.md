@@ -22,9 +22,9 @@
 | `1785000000004-TelehealthConsent` | Danh mục bệnh khám từ xa (17 mục gợi ý) và bản ghi đồng ý. |
 | `1785000000005-HomeVisits` | Yêu cầu / chuyến đi tại nhà và kế hoạch chăm sóc nhiều buổi. |
 
-- [ ] Chạy migration: `DATABASE_MIGRATIONS_RUN=true` khi khởi động, hoặc chạy lệnh migration của TypeORM.
+- Migration **tự chạy khi deploy**: `docker-compose.prod.yml` đặt `DATABASE_MIGRATIONS_RUN=true`, container khởi động sẽ chạy mọi migration còn thiếu trong 1 transaction (lỗi thì rollback và container không lên).
 - [ ] Kiểm tra sau khi chạy: `SELECT name FROM his.migrations WHERE name LIKE '%1785%'` trả đủ 6 dòng.
-- Cả 6 migration đã được chạy thử trên DB dev **trong transaction rồi ROLLBACK**: không lỗi, và DB dev không bị thay đổi.
+- Cả 6 migration đã chạy thật trên DB dev `dao_edu_db` ngày 23/12/2026, không lỗi.
 
 ### 1.2. Biến môi trường
 
@@ -36,7 +36,7 @@
 | `MINIO_PRIVATE_BUCKET_NAME` | Bucket riêng tư cho phiếu PDF D-RADS và tệp kết quả CLS. Mặc định `<MINIO_BUCKET_NAME>-private`, app tự tạo, không gắn policy công khai. |
 | `DRADS_API_URL`, `DRADS_PARTNER_ID`, `DRADS_API_SECRET`, `DRADS_WEBHOOK_SECRET` | Trỏ về D-RADS production. Hai secret phải trùng với `partners.api_secret` / `webhook_secret` bên D-RADS. |
 | `CORS_ORIGIN_WHITELIST` | Thêm domain thật của portal và website. |
-| `DATABASE_MIGRATIONS_RUN` | Chỉ bật khi muốn tự chạy migration lúc khởi động. |
+| `DATABASE_MIGRATIONS_RUN` | Production: đã bật sẵn trong `docker-compose.prod.yml`. Máy dev: để trống (tránh ghi lên DB dùng chung). |
 
 ### 1.3. Việc trên giao diện sau khi deploy
 
@@ -62,8 +62,9 @@
 
 ### 2.2. `POST /api/partners/verify-token-3rd` (luồng token kết nối cũ)
 
-- Từ bản này endpoint bắt buộc chữ ký HMAC (`X-Partner-Id`, `X-Timestamp`, `X-Signature`) bằng `api_secret` của đối tác, và token phải thuộc đúng đối tác ký.
-- [ ] Hỏi xem có đối tác cũ nào đang gọi endpoint này không. Nếu có mà họ chưa ký được thì tạm đặt `PARTNER_VERIFY_TOKEN_ALLOW_UNSIGNED=true` và hẹn ngày tắt.
+- Endpoint nhận 1 trong 2: chữ ký HMAC của đối tác (`X-Partner-Id`, `X-Timestamp`, `X-Signature` bằng `api_secret`; token phải thuộc đúng đối tác ký), hoặc JWT của người dùng D-RADS đã đăng nhập (nút **Kiểm tra kết nối** ở trang Đối tác). Khách không có cả hai bị 401.
+- D-CARE và D-SONO **không** gọi endpoint này, nên luồng D-CARE ↔ D-RADS ↔ D-SONO chạy mặc định, không cần đặt thêm biến nào (đã test cả vòng ngày 23/12/2026).
+- [ ] Chỉ khi có đối tác **bên ngoài** đang gọi endpoint này mà chưa ký được: tạm đặt `PARTNER_VERIFY_TOKEN_ALLOW_UNSIGNED=true` và hẹn ngày tắt.
 
 ### 2.3. URL và dữ liệu
 
