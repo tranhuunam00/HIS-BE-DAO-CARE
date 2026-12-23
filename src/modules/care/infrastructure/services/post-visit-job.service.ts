@@ -71,7 +71,7 @@ export class PostVisitJobService implements OnModuleInit, OnModuleDestroy {
     await this.dataSource.query(
       `INSERT INTO "his"."follow_up_calls" ("visit_id", "patient_id", "branch_id", "doctor_id", "due_at")
        SELECT v."id", v."patient_id", v."branch_id",
-              CASE WHEN v."current_doctor_id" ~ $4 THEN v."current_doctor_id"::uuid END,
+              CASE WHEN v."current_doctor_id"::text ~ $4 THEN v."current_doctor_id"::text::uuid END,
               v."updated_at" + make_interval(hours => $2)
        FROM "his"."patient_visits" v
        WHERE v."status" = $1 AND v."updated_at" >= now() - make_interval(days => $3)

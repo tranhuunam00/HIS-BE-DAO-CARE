@@ -638,7 +638,7 @@ export class RealtimeService {
   /** Lượt khám phải thuộc đúng người bệnh – chặn đánh giá hộ lượt khám của người khác */
   private async findPatientVisit(patientId: string, visitId: string): Promise<{ doctorId: string | null }> {
     const rows: Array<{ doctor_id: string | null }> = await this.dataSource.query(
-      `SELECT CASE WHEN "current_doctor_id" ~ '^[0-9a-fA-F-]{36}$' THEN "current_doctor_id" END AS doctor_id
+      `SELECT CASE WHEN "current_doctor_id"::text ~ '^[0-9a-fA-F-]{36}$' THEN "current_doctor_id"::text END AS doctor_id
        FROM "his"."patient_visits" WHERE "id" = $1 AND "patient_id" = $2`,
       [visitId, patientId],
     );
