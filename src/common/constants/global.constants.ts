@@ -6,8 +6,8 @@ export enum Environment {
 }
 
 export const GLOBAL_LIMITS = {
-  PUBLIC_RATE_LIMIT_TTL: 60 * 15, // 15 minutes
-  PUBLIC_RATE_LIMIT_MAX: 100, // 100 requests per 15 minutes
+  PUBLIC_RATE_LIMIT_TTL: 60, // 1 minute (xem PUBLIC_RATE_LIMIT_DEFAULT)
+  PUBLIC_RATE_LIMIT_MAX: 600, // chỉ chống bot dội request
   SENSITIVE_RATE_LIMIT_TTL: 60, // 1 minute
   SENSITIVE_RATE_LIMIT_MAX: 5, // 5 requests per 1 minute
 };

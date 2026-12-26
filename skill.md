@@ -69,7 +69,7 @@ src/modules/<module_name>/
 ## 4. Bảo Mật & Phòng Thủ (Security & Defensive Programming)
 
 ### 4.1. Rate Limiting (Giới hạn tần suất yêu cầu)
-*   **Public API**: Giới hạn mặc định tối đa 100 requests / 15 phút cho mỗi IP.
+*   **Public API**: Không đặt trần theo phiên duyệt web (đã bỏ mức 100 requests / 15 phút vì chặn nhầm người dùng thật). Chỉ giữ chốt chống bot: 600 requests / 1 phút cho mỗi IP trên mỗi API.
 *   **Sensitive API (Đăng nhập, OTP, Đặt lịch)**: Giới hạn nghiêm ngặt tối đa 5 requests / 1 phút cho mỗi IP/Tài khoản để chống brute-force và spam SMS.
 
 ### 4.2. Bảo mật HTTP Headers (Helmet)
